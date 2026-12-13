@@ -8,20 +8,21 @@ license.workspace = true
 # Internal
 common.workspace = true
 config.workspace = true
-contracts.workspace = true
 observability.workspace = true
 
-# External
+# Runtime / web / redis
 tokio.workspace = true
 axum.workspace = true
-tower.workspace = true
-tower-http.workspace = true
+redis.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-redis.workspace = true
+futures-util.workspace = true
 tracing.workspace = true
 anyhow.workspace = true
 uuid.workspace = true
+
+[dev-dependencies]
+tokio-tungstenite = "0.24"
 
 [lints]
 workspace = true
