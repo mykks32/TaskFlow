@@ -155,6 +155,23 @@ Text messages are broadcast to every client in the room via **Redis pub/sub**
 Redis set (`presence:<name>`, TTL `PRESENCE_TTL_SECS`); join/leave control
 messages carry the current member count.
 
+Bruno doesn't speak WebSocket, so test it with a WS client — e.g. `wscat`:
+
+```bash
+npm i -g wscat
+wscat -c "ws://localhost:8082/ws?room=demo"     # run in two terminals; messages relay between them
+```
+
+…or from a browser console:
+
+```js
+const ws = new WebSocket("ws://localhost:8082/ws?room=demo");
+ws.onmessage = (e) => console.log(e.data);   // presence + broadcast messages
+ws.onopen = () => ws.send("hello");
+```
+
+(An automated two-client broadcast test lives in `apps/realtime-service/tests/`.)
+
 ## Observability
 
 - **Logs** — services log via `tracing`; the gateway logs one structured line
