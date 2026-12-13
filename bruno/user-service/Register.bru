@@ -1,0 +1,29 @@
+meta {
+  name: Register
+  type: grpc
+  seq: 1
+}
+
+grpc {
+  url: {{grpcUrl}}
+  method: /user.v1.UserService/Register
+  body: grpc
+  auth: none
+}
+
+body:grpc {
+  [
+    {
+      "email": "alice@example.com",
+      "name": "Alice",
+      "password": "secret123"
+    }
+  ]
+}
+
+script:post-response {
+  if (res.body && res.body.token) {
+    bru.setEnvVar("token", res.body.token);
+    if (res.body.user) bru.setEnvVar("userId", res.body.user.id);
+  }
+}

@@ -1,0 +1,20 @@
+meta {
+  name: Verify Token
+  type: grpc
+  seq: 3
+}
+
+grpc {
+  url: {{grpcUrl}}
+  method: /user.v1.UserService/VerifyToken
+  body: grpc
+  auth: none
+}
+
+body:grpc {
+  [
+    {
+      "token": "{{token}}"
+    }
+  ]
+}
