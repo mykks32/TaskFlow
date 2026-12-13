@@ -1,6 +1,14 @@
-//! api-gateway — public HTTP entrypoint; proxies to gRPC services.
+//! api-gateway — public HTTP entrypoint; proxies REST calls to gRPC services.
 
-use axum::{Router, routing::get};
+mod error;
+mod routes;
+mod state;
+
+use anyhow::Context;
+use tonic::transport::Channel;
+
+use contracts::user::v1::user_service_client::UserServiceClient;
+use state::AppState;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -8,13 +16,25 @@ async fn main() -> anyhow::Result<()> {
     observability::init();
 
     let port = config::env_or("API_GATEWAY_PORT", "8080");
+    let user_addr = config::env_or("USER_SERVICE_ADDR", "http://localhost:50051");
+
+    // Lazy channel: the gateway starts even if user-service isn't up yet.
+    let channel = Channel::from_shared(user_addr.clone())
+        .context("invalid USER_SERVICE_ADDR")?
+        .connect_lazy();
+    let state = AppState {
+        users: UserServiceClient::new(channel),
+    };
+
     let addr = format!("0.0.0.0:{port}");
+    let listener = tokio::net::TcpListener::bind(&addr)
+        .await
+        .with_context(|| format!("binding {addr}"))?;
+    tracing::info!("api-gateway listening on {addr} -> user-service at {user_addr}");
 
-    let app = Router::new().route("/health", get(|| async { "ok" }));
-
-    let listener = tokio::net::TcpListener::bind(&addr).await?;
-    tracing::info!("api-gateway listening on {addr}");
-    axum::serve(listener, app).await?;
+    axum::serve(listener, routes::router(state))
+        .await
+        .context("http server error")?;
 
     Ok(())
 }
