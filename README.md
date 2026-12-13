@@ -142,6 +142,19 @@ Current endpoints:
 | POST | `/auth/verify` | `{ token }` |
 | GET | `/users/:id` | — |
 
+## Observability
+
+- **Logs** — services log via `tracing`; the gateway logs one structured line
+  per request (method, path, status, latency, `request_id`). In Docker these are
+  captured by the container log driver (`docker logs` / `make logs`).
+- **Request id** — the gateway generates/propagates `X-Request-Id` and echoes
+  `requestId` in every JSON body for end-to-end correlation.
+- **Metrics** — the gateway exposes Prometheus metrics at `/metrics`
+  (`http_requests_total`, `http_request_duration_seconds`). Prometheus
+  (http://localhost:9090) scrapes it; Grafana (http://localhost:3000)
+  auto-provisions the **"TaskFlow · API Gateway"** dashboard (request rate,
+  status breakdown, p95 latency).
+
 ## gRPC contracts
 
 Service/message definitions live in `crates/contracts/proto/*.proto` and are
