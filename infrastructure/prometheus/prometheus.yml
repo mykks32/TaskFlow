@@ -1,0 +1,17 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+
+  # TaskFlow services expose /metrics — update targets to match your runtime
+  # (host.docker.internal lets Prometheus-in-Docker reach host-run services).
+  - job_name: taskflow-services
+    metrics_path: /metrics
+    static_configs:
+      - targets:
+          - "host.docker.internal:8080"  # api-gateway
+          - "host.docker.internal:8081"  # realtime-service
