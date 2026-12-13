@@ -12,14 +12,14 @@ name: taskflow
 # when a service runs inside the compose network.
 x-infra-hosts: &infra-hosts
   REDIS_URL: redis://redis:6379
-  RABBITMQ_URL: amqp://${RABBITMQ_USER:-taskflow}:${RABBITMQ_PASSWORD:-taskflow}@rabbitmq:5672/%2f
+  RABBITMQ_URL: amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672/%2f
 
 services:
   postgres:
     image: postgres:16-alpine
     environment:
-      POSTGRES_USER: ${POSTGRES_USER:-taskflow}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-taskflow}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB:-taskflow}
     ports:
       - "${POSTGRES_PORT:-5432}:5432"
@@ -27,7 +27,7 @@ services:
       - postgres-data:/var/lib/postgresql/data
       - ./infrastructure/postgres/initdb:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-taskflow}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER}"]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -48,8 +48,8 @@ services:
   rabbitmq:
     image: rabbitmq:3-management-alpine
     environment:
-      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-taskflow}
-      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-taskflow}
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD}
     ports:
       - "${RABBITMQ_PORT:-5672}:5672"       # AMQP
       - "${RABBITMQ_MGMT_PORT:-15672}:15672" # management UI
@@ -73,8 +73,8 @@ services:
   grafana:
     image: grafana/grafana:latest
     environment:
-      GF_SECURITY_ADMIN_USER: ${GRAFANA_USER:-admin}
-      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin}
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_USER}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD}
     ports:
       - "${GRAFANA_PORT:-3000}:3000"
     volumes:
@@ -120,7 +120,7 @@ services:
       - ./env/user-service.env
     environment:
       <<: *infra-hosts
-      USER_DATABASE_URL: postgres://${POSTGRES_USER:-taskflow}:${POSTGRES_PASSWORD:-taskflow}@postgres:5432/taskflow_users
+      USER_DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/taskflow_users
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
@@ -140,7 +140,7 @@ services:
       - ./env/task-service.env
     environment:
       <<: *infra-hosts
-      TASK_DATABASE_URL: postgres://${POSTGRES_USER:-taskflow}:${POSTGRES_PASSWORD:-taskflow}@postgres:5432/taskflow_tasks
+      TASK_DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/taskflow_tasks
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
