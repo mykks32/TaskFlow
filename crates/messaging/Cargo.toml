@@ -8,3 +8,6 @@ license.workspace = true
 lapin.workspace = true
 anyhow.workspace = true
 tracing.workspace = true
+
+[lints]
+workspace = true

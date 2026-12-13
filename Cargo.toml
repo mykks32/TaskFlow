@@ -10,6 +10,10 @@ version = "0.1.0"
 edition = "2024"
 license = "MIT"
 
+[workspace.lints.cargo]
+# Service scaffolds intentionally pre-wire dependencies they don't use yet.
+unused_dependencies = "allow"
+
 [workspace.dependencies]
 # Internal crates
 common = { path = "crates/common" }
