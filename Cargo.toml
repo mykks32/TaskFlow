@@ -46,6 +46,7 @@ lapin = "2"
 
 # Auth
 jsonwebtoken = "9"
+argon2 = "0.5"
 
 # Observability
 tracing = "0.1"
