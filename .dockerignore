@@ -11,3 +11,4 @@ env.example/
 .dockerignore
 docker/
 infrastructure/
+rust-toolchain.toml
