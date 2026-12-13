@@ -53,8 +53,18 @@ message AssignTaskRequest {
 
 message ListTasksRequest {
   string project_id = 1;
+  uint32 first = 2;   // page size (0 => server default)
+  string after = 3;   // opaque cursor from a previous response's end_cursor
+}
+
+message PageInfo {
+  bool has_next_page = 1;
+  bool has_previous_page = 2;
+  string start_cursor = 3;
+  string end_cursor = 4;
 }
 
 message ListTasksResponse {
   repeated Task tasks = 1;
+  PageInfo page_info = 2;
 }
