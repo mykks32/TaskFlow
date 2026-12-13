@@ -13,7 +13,9 @@ pub struct AuthService {
 
 impl AuthService {
     pub fn new(jwt_secret: String, jwt_expiry_secs: i64) -> Self {
-        Self { jwt: Jwt::new(jwt_secret, jwt_expiry_secs) }
+        Self {
+            jwt: Jwt::new(jwt_secret, jwt_expiry_secs),
+        }
     }
 
     pub fn hash_password(&self, password: &str) -> Result<String> {

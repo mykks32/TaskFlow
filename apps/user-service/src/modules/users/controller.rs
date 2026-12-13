@@ -23,11 +23,18 @@ impl UsersController {
 }
 
 fn to_pb(user: User) -> PbUser {
-    PbUser { id: user.id.to_string(), email: user.email, name: user.name }
+    PbUser {
+        id: user.id.to_string(),
+        email: user.email,
+        name: user.name,
+    }
 }
 
 fn to_auth(authed: Authenticated) -> AuthResponse {
-    AuthResponse { token: authed.token, user: Some(to_pb(authed.user)) }
+    AuthResponse {
+        token: authed.token,
+        user: Some(to_pb(authed.user)),
+    }
 }
 
 #[tonic::async_trait]
@@ -50,10 +57,7 @@ impl UserService for UsersController {
         Ok(Response::new(to_auth(authed)))
     }
 
-    async fn get_user(
-        &self,
-        request: Request<GetUserRequest>,
-    ) -> Result<Response<PbUser>, Status> {
+    async fn get_user(&self, request: Request<GetUserRequest>) -> Result<Response<PbUser>, Status> {
         let id = Uuid::parse_str(&request.into_inner().id)
             .map_err(|_| AppError::InvalidArgument("invalid user id".into()))?;
         let user = self.users.get(id).await?;
@@ -65,8 +69,14 @@ impl UserService for UsersController {
         request: Request<VerifyTokenRequest>,
     ) -> Result<Response<VerifyTokenResponse>, Status> {
         let resp = match self.users.verify_token(&request.into_inner().token) {
-            Some(user_id) => VerifyTokenResponse { valid: true, user_id },
-            None => VerifyTokenResponse { valid: false, user_id: String::new() },
+            Some(user_id) => VerifyTokenResponse {
+                valid: true,
+                user_id,
+            },
+            None => VerifyTokenResponse {
+                valid: false,
+                user_id: String::new(),
+            },
         };
         Ok(Response::new(resp))
     }

@@ -74,7 +74,10 @@ async fn register_login_verify_get_flow() {
 
     // Login (correct)
     let login = client
-        .login(LoginRequest { email: email.clone(), password: "secret123".into() })
+        .login(LoginRequest {
+            email: email.clone(),
+            password: "secret123".into(),
+        })
         .await
         .expect("login")
         .into_inner();
@@ -82,13 +85,18 @@ async fn register_login_verify_get_flow() {
 
     // Login (wrong password) → error
     let bad = client
-        .login(LoginRequest { email: email.clone(), password: "wrong".into() })
+        .login(LoginRequest {
+            email: email.clone(),
+            password: "wrong".into(),
+        })
         .await;
     assert!(bad.is_err(), "wrong password should fail");
 
     // Verify token
     let verify = client
-        .verify_token(VerifyTokenRequest { token: login.token.clone() })
+        .verify_token(VerifyTokenRequest {
+            token: login.token.clone(),
+        })
         .await
         .expect("verify")
         .into_inner();
@@ -97,7 +105,9 @@ async fn register_login_verify_get_flow() {
 
     // Get user
     let got = client
-        .get_user(GetUserRequest { id: user_id.clone() })
+        .get_user(GetUserRequest {
+            id: user_id.clone(),
+        })
         .await
         .expect("get_user")
         .into_inner();

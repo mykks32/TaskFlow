@@ -23,13 +23,19 @@ pub struct Jwt {
 
 impl Jwt {
     pub fn new(secret: String, expiry_secs: i64) -> Self {
-        Self { secret, expiry_secs }
+        Self {
+            secret,
+            expiry_secs,
+        }
     }
 
     /// Issue a signed token for `user_id`.
     pub fn issue(&self, user_id: Uuid) -> Result<String> {
         let exp = (Utc::now() + Duration::seconds(self.expiry_secs)).timestamp() as usize;
-        let claims = Claims { sub: user_id.to_string(), exp };
+        let claims = Claims {
+            sub: user_id.to_string(),
+            exp,
+        };
         encode(
             &Header::default(),
             &claims,

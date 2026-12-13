@@ -40,7 +40,11 @@ impl UsersRepository {
         .bind(email)
         .fetch_optional(&self.pool)
         .await?;
-        Ok(row.map(|(id, name, password_hash)| Credentials { id, name, password_hash }))
+        Ok(row.map(|(id, name, password_hash)| Credentials {
+            id,
+            name,
+            password_hash,
+        }))
     }
 
     /// Fetch a user by id.

@@ -23,17 +23,31 @@ impl UsersService {
         Self { repo, auth }
     }
 
-    pub async fn register(&self, email: String, name: String, password: String) -> Result<Authenticated> {
+    pub async fn register(
+        &self,
+        email: String,
+        name: String,
+        password: String,
+    ) -> Result<Authenticated> {
         if email.is_empty() || password.is_empty() {
-            return Err(AppError::InvalidArgument("email and password are required".into()));
+            return Err(AppError::InvalidArgument(
+                "email and password are required".into(),
+            ));
         }
         let password_hash = self.auth.hash_password(&password)?;
         let id = self
             .repo
-            .create(&NewUser { email: email.clone(), name: name.clone(), password_hash })
+            .create(&NewUser {
+                email: email.clone(),
+                name: name.clone(),
+                password_hash,
+            })
             .await?;
         let token = self.auth.issue_token(id)?;
-        Ok(Authenticated { token, user: User { id, email, name } })
+        Ok(Authenticated {
+            token,
+            user: User { id, email, name },
+        })
     }
 
     pub async fn login(&self, email: String, password: String) -> Result<Authenticated> {
@@ -46,7 +60,14 @@ impl UsersService {
             return Err(AppError::InvalidCredentials);
         }
         let token = self.auth.issue_token(creds.id)?;
-        Ok(Authenticated { token, user: User { id: creds.id, email, name: creds.name } })
+        Ok(Authenticated {
+            token,
+            user: User {
+                id: creds.id,
+                email,
+                name: creds.name,
+            },
+        })
     }
 
     pub async fn get(&self, id: Uuid) -> Result<User> {
