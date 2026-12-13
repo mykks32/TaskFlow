@@ -141,6 +141,11 @@ Current endpoints:
 | POST | `/auth/login` | `{ email, password }` |
 | POST | `/auth/verify` | `{ token }` |
 | GET | `/users/:id` | — |
+| POST | `/projects` | `{ name, owner_id }` |
+| POST | `/projects/:id/tasks` | `{ title, description, created_by }` |
+| GET | `/projects/:id/tasks?first=&after=` | — (cursor-paginated `{data,meta,links}`) |
+| PATCH | `/tasks/:id` | `{ title, description, status, updated_by }` |
+| POST | `/tasks/:id/assign` | `{ assignee_id, assigned_by }` |
 
 ## Observability
 
