@@ -49,8 +49,11 @@ example {
       type: json
       content: '''
         {
-          "valid": true,
-          "user_id": "4605e924-bc8a-40d1-ae40-879b0ce1bcfa"
+          "data": {
+            "valid": true,
+            "user_id": "4605e924-bc8a-40d1-ae40-879b0ce1bcfa"
+          },
+          "error": null
         }
       '''
     }
@@ -86,8 +89,11 @@ example {
       type: json
       content: '''
         {
-          "valid": false,
-          "user_id": ""
+          "data": {
+            "valid": false,
+            "user_id": ""
+          },
+          "error": null
         }
       '''
     }

@@ -19,9 +19,9 @@ body:json {
 }
 
 script:post-response {
-  if (res.body && res.body.token) {
-    bru.setEnvVar("token", res.body.token);
-    if (res.body.user) bru.setEnvVar("userId", res.body.user.id);
+  if (res.body && res.body.data && res.body.data.token) {
+    bru.setEnvVar("token", res.body.data.token);
+    if (res.body.data.user) bru.setEnvVar("userId", res.body.data.user.id);
   }
 }
 
@@ -60,12 +60,15 @@ example {
       type: json
       content: '''
         {
-          "token": "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiI0NjA1ZTkyNCJ9.sig",
-          "user": {
-            "id": "4605e924-bc8a-40d1-ae40-879b0ce1bcfa",
-            "email": "alice@example.com",
-            "name": "Alice"
-          }
+          "data": {
+            "token": "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiI0NjA1ZTkyNCJ9.sig",
+            "user": {
+              "id": "4605e924-bc8a-40d1-ae40-879b0ce1bcfa",
+              "email": "alice@example.com",
+              "name": "Alice"
+            }
+          },
+          "error": null
         }
       '''
     }
@@ -103,7 +106,11 @@ example {
       type: json
       content: '''
         {
-          "error": "email already registered"
+          "data": null,
+          "error": {
+            "status": "ALREADY_EXISTS",
+            "message": "email already registered"
+          }
         }
       '''
     }

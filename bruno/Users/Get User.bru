@@ -38,9 +38,12 @@ example {
       type: json
       content: '''
         {
-          "id": "4605e924-bc8a-40d1-ae40-879b0ce1bcfa",
-          "email": "alice@example.com",
-          "name": "Alice"
+          "data": {
+            "id": "4605e924-bc8a-40d1-ae40-879b0ce1bcfa",
+            "email": "alice@example.com",
+            "name": "Alice"
+          },
+          "error": null
         }
       '''
     }
@@ -71,7 +74,11 @@ example {
       type: json
       content: '''
         {
-          "error": "user not found"
+          "data": null,
+          "error": {
+            "status": "NOT_FOUND",
+            "message": "user not found"
+          }
         }
       '''
     }
