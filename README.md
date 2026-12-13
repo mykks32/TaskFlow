@@ -145,8 +145,10 @@ Current endpoints:
 ## Observability
 
 - **Logs** — services log via `tracing`; the gateway logs one structured line
-  per request (method, path, status, latency, `request_id`). In Docker these are
-  captured by the container log driver (`docker logs` / `make logs`).
+  per request (method, path, status, latency, `request_id`). In Docker, services
+  emit JSON (`LOG_FORMAT=json`); **Grafana Alloy** tails the container logs and
+  ships them to **Loki**, searchable in Grafana → Explore → Loki (filter by
+  `service`, `status`, `request_id`). Locally, logs are human-readable on stdout.
 - **Request id** — the gateway generates/propagates `X-Request-Id` and echoes
   `requestId` in every JSON body for end-to-end correlation.
 - **Metrics** — the gateway exposes Prometheus metrics at `/metrics`
