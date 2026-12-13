@@ -47,6 +47,7 @@ example {
   response: {
     headers: {
       content-type: application/json
+      x-request-id: 7c9a1f04-2b6e-4a1d-9f5c-1e2d3c4b5a60
     }
 
     status: {
@@ -66,7 +67,8 @@ example {
               "name": "Alice"
             }
           },
-          "error": null
+          "error": null,
+          "requestId": "7c9a1f04-2b6e-4a1d-9f5c-1e2d3c4b5a60"
         }
       '''
     }
@@ -92,6 +94,7 @@ example {
   response: {
     headers: {
       content-type: application/json
+      x-request-id: 8d0b2e15-3c7f-4b2e-8a6d-2f3e4d5c6b71
     }
 
     status: {
@@ -107,7 +110,8 @@ example {
           "error": {
             "status": "UNAUTHENTICATED",
             "message": "invalid credentials"
-          }
+          },
+          "requestId": "8d0b2e15-3c7f-4b2e-8a6d-2f3e4d5c6b71"
         }
       '''
     }

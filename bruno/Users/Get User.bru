@@ -27,6 +27,7 @@ example {
   response: {
     headers: {
       content-type: application/json
+      x-request-id: b1a3e548-6f0c-4e51-bd90-5c6d7e8f9a04
     }
 
     status: {
@@ -43,7 +44,8 @@ example {
             "email": "alice@example.com",
             "name": "Alice"
           },
-          "error": null
+          "error": null,
+          "requestId": "b1a3e548-6f0c-4e51-bd90-5c6d7e8f9a04"
         }
       '''
     }
@@ -63,6 +65,7 @@ example {
   response: {
     headers: {
       content-type: application/json
+      x-request-id: c2b4f659-7a1d-4f62-ce01-6d7e8f9a0b15
     }
 
     status: {
@@ -78,7 +81,8 @@ example {
           "error": {
             "status": "NOT_FOUND",
             "message": "user not found"
-          }
+          },
+          "requestId": "c2b4f659-7a1d-4f62-ce01-6d7e8f9a0b15"
         }
       '''
     }

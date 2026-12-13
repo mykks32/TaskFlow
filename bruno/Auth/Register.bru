@@ -49,6 +49,7 @@ example {
   response: {
     headers: {
       content-type: application/json
+      x-request-id: 18bac056-2fc7-4bee-8986-cac9c7effccd
     }
 
     status: {
@@ -68,7 +69,8 @@ example {
               "name": "Alice"
             }
           },
-          "error": null
+          "error": null,
+          "requestId": "18bac056-2fc7-4bee-8986-cac9c7effccd"
         }
       '''
     }
@@ -95,6 +97,7 @@ example {
   response: {
     headers: {
       content-type: application/json
+      x-request-id: ebd6e2bf-897e-49f0-a2d3-d9d339fdf4c2
     }
 
     status: {
@@ -110,7 +113,8 @@ example {
           "error": {
             "status": "ALREADY_EXISTS",
             "message": "email already registered"
-          }
+          },
+          "requestId": "ebd6e2bf-897e-49f0-a2d3-d9d339fdf4c2"
         }
       '''
     }
