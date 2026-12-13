@@ -7,6 +7,7 @@ mod state;
 
 use anyhow::Context;
 use axum::middleware;
+use axum::routing::get;
 use tonic::transport::Channel;
 
 use contracts::user::v1::user_service_client::UserServiceClient;
@@ -34,7 +35,10 @@ async fn main() -> anyhow::Result<()> {
         .with_context(|| format!("binding {addr}"))?;
     tracing::info!("api-gateway listening on {addr} -> user-service at {user_addr}");
 
-    let app = routes::router(state).layer(middleware::from_fn(request_id::middleware));
+    let metrics = observability::metrics::init();
+    let app = routes::router(state)
+        .route("/metrics", get(move || { let m = metrics.clone(); async move { m.render() } }))
+        .layer(middleware::from_fn(request_id::middleware));
 
     axum::serve(listener, app)
         .await

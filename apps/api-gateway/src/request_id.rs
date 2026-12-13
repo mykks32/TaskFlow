@@ -17,8 +17,9 @@ use axum::response::Response;
 
 const HEADER: &str = "x-request-id";
 
-/// Request id stashed in request extensions for downstream handlers.
+/// Request id stashed in request extensions for downstream handlers/extractors.
 #[derive(Clone)]
+#[allow(dead_code)] // read by handlers that opt into request-id correlation
 pub struct RequestId(pub String);
 
 pub async fn middleware(mut req: Request, next: Next) -> Response {
@@ -36,16 +37,21 @@ pub async fn middleware(mut req: Request, next: Next) -> Response {
 
     let start = Instant::now();
     let mut res = next.run(req).await;
-    let latency_ms = start.elapsed().as_millis();
+    let elapsed = start.elapsed();
+    let status = res.status().as_u16();
 
-    tracing::info!(
-        method = %method,
-        path = %path,
-        status = res.status().as_u16(),
-        latency_ms,
-        request_id = %id,
-        "request"
-    );
+    // Don't record/log the Prometheus scrape of our own /metrics endpoint.
+    if path != "/metrics" {
+        observability::metrics::record_http(method.as_str(), status, elapsed);
+        tracing::info!(
+            method = %method,
+            path = %path,
+            status,
+            latency_ms = elapsed.as_millis(),
+            request_id = %id,
+            "request"
+        );
+    }
 
     if let Ok(value) = HeaderValue::from_str(&id) {
         res.headers_mut().insert(HEADER, value);
