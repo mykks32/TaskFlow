@@ -17,13 +17,18 @@ workspace, edition 2024).
 RabbitMQ (events: `TaskCreated`, `TaskUpdated`, `TaskAssigned`).
 
 ```
-Client ──HTTP──▶ api-gateway ──gRPC──▶ user-service ─┐
-                     │                 task-service ─┼─▶ PostgreSQL
-                     │                                │
-                     └──WS──▶ realtime-service ───────┼─▶ Redis
+                      REST :8080
+  client ───────────▶ api-gateway ──gRPC──┬──▶ user-service ──▶ Postgres (taskflow_users)
+                                           │
+                                           └──▶ task-service ──▶ Postgres (taskflow_tasks)
                                                       │
-          RabbitMQ ◀── task events ──────────────────┘
-             └──▶ notification-worker
+                                                      │ publishes TaskCreated/Updated/Assigned
+                                                      ▼
+                                                   RabbitMQ ──▶ notification-worker
+  client ──WebSocket :8082──▶ realtime-service ──▶ Redis (pub/sub + presence)
+
+  observability:  services ─/metrics▶ Prometheus ─▶ Grafana
+                  stdout(JSON) ─▶ Alloy ─▶ Loki ─▶ Grafana
 ```
 
 ## Repository layout
