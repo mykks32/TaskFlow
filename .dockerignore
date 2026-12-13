@@ -1,0 +1,13 @@
+target/
+.git/
+.github/
+.claude/
+env/
+env.example/
+.env
+.env.*
+*.md
+.gitignore
+.dockerignore
+docker/
+infrastructure/
