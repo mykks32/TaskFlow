@@ -1,0 +1,26 @@
+meta {
+  name: Assign Task
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{baseUrl}}/tasks/{{taskId}}/assign
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "assignee_id": "{{userId}}",
+    "assigned_by": "{{userId}}"
+  }
+}
+
+docs {
+  Assigns the task to a user (idempotent). Publishes a TaskAssigned event.
+}
+
+settings {
+  encodeUrl: true
+}

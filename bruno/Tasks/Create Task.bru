@@ -1,0 +1,76 @@
+meta {
+  name: Create Task
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/projects/{{projectId}}/tasks
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "title": "Write the spec",
+    "description": "First draft",
+    "created_by": "{{userId}}"
+  }
+}
+
+script:post-response {
+  if (res.body && res.body.data && res.body.data.id) {
+    bru.setEnvVar("taskId", res.body.data.id);
+  }
+}
+
+settings {
+  encodeUrl: true
+}
+
+example {
+  name: Success
+  description: Creates a task under the project
+
+  request: {
+    url: http://localhost:8080/projects/0b94986b-dfc0-46c0-82bf-c8005a24192a/tasks
+    method: post
+    mode: json
+    body:json: {
+      {
+        "title": "Write the spec",
+        "description": "First draft",
+        "created_by": "11111111-1111-1111-1111-111111111111"
+      }
+    }
+  }
+
+  response: {
+    headers: {
+      content-type: application/json
+    }
+
+    status: {
+      code: 200
+      text: OK
+    }
+
+    body: {
+      type: json
+      content: '''
+        {
+          "data": {
+            "id": "70fc8938-192d-48da-aaba-52f26204e4d7",
+            "project_id": "0b94986b-dfc0-46c0-82bf-c8005a24192a",
+            "title": "Write the spec",
+            "description": "First draft",
+            "status": "todo",
+            "assignee_id": ""
+          },
+          "error": null,
+          "requestId": "3ad7f69d-3bbe-46a6-bb04-da308211a2fa"
+        }
+      '''
+    }
+  }
+}

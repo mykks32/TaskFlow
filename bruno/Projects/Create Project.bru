@@ -1,0 +1,71 @@
+meta {
+  name: Create Project
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/projects
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "name": "Sprint 1",
+    "owner_id": "{{userId}}"
+  }
+}
+
+script:post-response {
+  if (res.body && res.body.data && res.body.data.id) {
+    bru.setEnvVar("projectId", res.body.data.id);
+  }
+}
+
+settings {
+  encodeUrl: true
+}
+
+example {
+  name: Success
+  description: Creates a project owned by the given user
+
+  request: {
+    url: http://localhost:8080/projects
+    method: post
+    mode: json
+    body:json: {
+      {
+        "name": "Sprint 1",
+        "owner_id": "11111111-1111-1111-1111-111111111111"
+      }
+    }
+  }
+
+  response: {
+    headers: {
+      content-type: application/json
+    }
+
+    status: {
+      code: 200
+      text: OK
+    }
+
+    body: {
+      type: json
+      content: '''
+        {
+          "data": {
+            "id": "0b94986b-dfc0-46c0-82bf-c8005a24192a",
+            "name": "Sprint 1",
+            "owner_id": "11111111-1111-1111-1111-111111111111"
+          },
+          "error": null,
+          "requestId": "b1486caf-8726-4878-b3c4-ab33e461d239"
+        }
+      '''
+    }
+  }
+}

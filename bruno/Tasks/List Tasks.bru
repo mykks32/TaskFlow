@@ -1,0 +1,71 @@
+meta {
+  name: List Tasks
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/projects/{{projectId}}/tasks?first=2
+  body: none
+  auth: none
+}
+
+params:query {
+  first: 2
+}
+
+script:post-response {
+  if (res.body && res.body.meta && res.body.meta.endCursor) {
+    bru.setEnvVar("afterCursor", res.body.meta.endCursor);
+  }
+}
+
+settings {
+  encodeUrl: true
+}
+
+example {
+  name: Page 1
+  description: Cursor-paginated list ({ data, meta, links })
+
+  request: {
+    url: http://localhost:8080/projects/0b94986b-dfc0-46c0-82bf-c8005a24192a/tasks?first=2
+    method: get
+    mode: none
+  }
+
+  response: {
+    headers: {
+      content-type: application/json
+    }
+
+    status: {
+      code: 200
+      text: OK
+    }
+
+    body: {
+      type: json
+      content: '''
+        {
+          "data": [
+            { "id": "70fc8938", "project_id": "0b94986b", "title": "T1", "description": "", "status": "todo", "assignee_id": "" },
+            { "id": "f32cb355", "project_id": "0b94986b", "title": "T2", "description": "", "status": "todo", "assignee_id": "" }
+          ],
+          "meta": {
+            "hasNextPage": true,
+            "hasPreviousPage": false,
+            "startCursor": "MjAyNi0xMi0xM1QxNDo1NToyNi44Nj...",
+            "endCursor": "MjAyNi0xMi0xM1QxNDo1NToyNi44OD..."
+          },
+          "links": {
+            "self": "/projects/0b94986b/tasks?first=2",
+            "previous": null,
+            "next": "/projects/0b94986b/tasks?first=2&after=MjAyNi..."
+          },
+          "requestId": "b1486caf-8726-4878-b3c4-ab33e461d239"
+        }
+      '''
+    }
+  }
+}

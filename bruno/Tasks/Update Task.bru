@@ -1,0 +1,29 @@
+meta {
+  name: Update Task
+  type: http
+  seq: 4
+}
+
+patch {
+  url: {{baseUrl}}/tasks/{{taskId}}
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "title": "Write the spec (v2)",
+    "description": "Reviewed draft",
+    "status": "in_progress",
+    "updated_by": "{{userId}}"
+  }
+}
+
+docs {
+  status must be one of: todo, in_progress, done (else 400 INVALID_ARGUMENT).
+  Publishes a TaskUpdated event.
+}
+
+settings {
+  encodeUrl: true
+}

@@ -1,0 +1,25 @@
+meta {
+  name: List Tasks - Next Page
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{baseUrl}}/projects/{{projectId}}/tasks?first=2&after={{afterCursor}}
+  body: none
+  auth: none
+}
+
+params:query {
+  first: 2
+  after: {{afterCursor}}
+}
+
+docs {
+  Follows links.next / meta.endCursor from "List Tasks". Returns the next page;
+  on the last page meta.hasNextPage is false and links.next is null.
+}
+
+settings {
+  encodeUrl: true
+}
