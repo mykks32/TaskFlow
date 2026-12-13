@@ -1,0 +1,69 @@
+name: deploy (reusable)
+
+# Builds + pushes all app images to GHCR, then runs the environment-scoped deploy.
+# Called by deploy-dev / deploy-staging / deploy-prod.
+on:
+  workflow_call:
+    inputs:
+      environment:
+        description: Target environment (dev | staging | prod)
+        required: true
+        type: string
+
+env:
+  REGISTRY: ghcr.io
+
+jobs:
+  build-push:
+    name: build & push images
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        app: [api-gateway, user-service, task-service, realtime-service, notification-worker]
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: repo
+        name: Lowercase repo path (GHCR requires lowercase)
+        run: echo "name=${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile
+          build-args: APP=${{ matrix.app }}
+          push: true
+          tags: |
+            ${{ env.REGISTRY }}/${{ steps.repo.outputs.name }}/${{ matrix.app }}:${{ inputs.environment }}
+            ${{ env.REGISTRY }}/${{ steps.repo.outputs.name }}/${{ matrix.app }}:${{ inputs.environment }}-${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy:
+    name: deploy to ${{ inputs.environment }}
+    needs: build-push
+    runs-on: ubuntu-latest
+    # Binds to a GitHub Environment so protection rules (required reviewers for
+    # prod) and environment secrets apply.
+    environment: ${{ inputs.environment }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Deploy
+        run: |
+          echo "Deploying :${{ inputs.environment }} images to ${{ inputs.environment }}"
+          # TODO: wire the real target for this environment, e.g.
+          #   kubectl --kubeconfig <(echo "${{ secrets.KUBECONFIG }}") \
+          #     set image deploy/<svc> <svc>=${{ env.REGISTRY }}/${{ github.repository }}/<svc>:${{ inputs.environment }}-${{ github.sha }}
+          # or helm upgrade / ssh / ECS deploy using environment secrets.
