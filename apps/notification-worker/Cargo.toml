@@ -12,16 +12,15 @@ contracts.workspace = true
 observability.workspace = true
 messaging.workspace = true
 
-# External
+# Messaging / runtime
 tokio.workspace = true
+lapin.workspace = true
+futures-util.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-lapin.workspace = true
-redis.workspace = true
 tracing.workspace = true
 anyhow.workspace = true
-uuid.workspace = true
-chrono.workspace = true
+thiserror.workspace = true
 
 [lints]
 workspace = true

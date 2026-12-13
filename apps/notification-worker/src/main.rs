@@ -1,15 +1,28 @@
-//! notification-worker — Async worker. Events, Notifications, Retries.
+//! notification-worker — consumes Task* events from RabbitMQ and notifies.
+
+use anyhow::Context;
+use lapin::{Connection, ConnectionProperties};
+
+use notification_worker::modules::consumer;
+use notification_worker::modules::notifications::NotificationService;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     config::load();
     observability::init();
 
-    tracing::info!("notification-worker started; waiting for events (Ctrl-C to stop)");
+    let amqp_url = config::env("RABBITMQ_URL")?;
+    let retry_max: u32 = config::env_or("NOTIFICATION_RETRY_MAX", "5")
+        .parse()
+        .unwrap_or(5);
 
-    // No RabbitMQ consumer yet — block until shutdown so the worker stays alive.
-    tokio::signal::ctrl_c().await?;
-    tracing::info!("notification-worker shutting down");
+    let conn = Connection::connect(&amqp_url, ConnectionProperties::default())
+        .await
+        .context("connecting to RabbitMQ")?;
+    let channel = conn.create_channel().await.context("creating channel")?;
+
+    tracing::info!("notification-worker started (retry_max={retry_max})");
+    consumer::run(channel, NotificationService::new(), retry_max).await?;
 
     Ok(())
 }
