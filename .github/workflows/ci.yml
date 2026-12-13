@@ -30,5 +30,58 @@ jobs:
       - name: Clippy
         run: cargo clippy --workspace --all-targets
 
-      - name: Test
+      - name: Test (unit)
         run: cargo test --workspace
+
+  integration:
+    name: integration (postgres · redis · rabbitmq)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: taskflow
+          POSTGRES_PASSWORD: taskflow
+          POSTGRES_DB: taskflow
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U taskflow"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+      rabbitmq:
+        image: rabbitmq:3-management-alpine
+        env:
+          RABBITMQ_DEFAULT_USER: taskflow
+          RABBITMQ_DEFAULT_PASS: taskflow
+        ports: ["5672:5672"]
+        options: >-
+          --health-cmd "rabbitmq-diagnostics -q ping"
+          --health-interval 10s --health-timeout 5s --health-retries 10
+    env:
+      USER_DATABASE_URL: postgres://taskflow:taskflow@localhost:5432/taskflow_users
+      TASK_DATABASE_URL: postgres://taskflow:taskflow@localhost:5432/taskflow_tasks
+      REDIS_URL: redis://localhost:6379
+      RABBITMQ_URL: amqp://taskflow:taskflow@localhost:5672/%2f
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install protoc + psql client
+        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler postgresql-client
+
+      - name: Create per-service databases
+        run: |
+          PGPASSWORD=taskflow psql -h localhost -U taskflow -d taskflow \
+            -c "CREATE DATABASE taskflow_users;" \
+            -c "CREATE DATABASE taskflow_tasks;"
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Run integration tests
+        run: cargo test --workspace -- --ignored

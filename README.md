@@ -230,8 +230,11 @@ everything. Published ports: api-gateway `8080`, realtime `8081`, user/task gRPC
 
 ## CI / CD
 
-**CI** (`.github/workflows/ci.yml`) runs on every push/PR: install protoc →
-`cargo fmt --check` → `cargo clippy` → `cargo test`.
+**CI** (`.github/workflows/ci.yml`) runs on every push/PR:
+- `check` — install protoc → `cargo fmt --check` → `cargo clippy` → `cargo test`
+- `integration` — spins up Postgres/Redis/RabbitMQ service containers, creates
+  the per-service databases, and runs the `--ignored` end-to-end tests
+  (user/task gRPC flows + realtime WebSocket broadcast).
 
 **Deploy** builds all five images and pushes them to **GHCR**
 (`ghcr.io/<owner>/<repo>/<service>`), then runs an environment-scoped deploy:
