@@ -19,3 +19,77 @@ body:json {
 settings {
   encodeUrl: true
 }
+
+example {
+  name: Valid
+  description: A valid, unexpired token
+
+  request: {
+    url: http://localhost:8080/auth/verify
+    method: post
+    mode: json
+    body:json: {
+      {
+        "token": "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiI0NjA1ZTkyNCJ9.sig"
+      }
+    }
+  }
+
+  response: {
+    headers: {
+      content-type: application/json
+    }
+
+    status: {
+      code: 200
+      text: OK
+    }
+
+    body: {
+      type: json
+      content: '''
+        {
+          "valid": true,
+          "user_id": "4605e924-bc8a-40d1-ae40-879b0ce1bcfa"
+        }
+      '''
+    }
+  }
+}
+
+example {
+  name: Invalid
+  description: A malformed or expired token (no error, valid is false)
+
+  request: {
+    url: http://localhost:8080/auth/verify
+    method: post
+    mode: json
+    body:json: {
+      {
+        "token": "not.a.valid.jwt"
+      }
+    }
+  }
+
+  response: {
+    headers: {
+      content-type: application/json
+    }
+
+    status: {
+      code: 200
+      text: OK
+    }
+
+    body: {
+      type: json
+      content: '''
+        {
+          "valid": false,
+          "user_id": ""
+        }
+      '''
+    }
+  }
+}

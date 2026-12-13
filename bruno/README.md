@@ -39,6 +39,18 @@ post-response script, so later requests reuse them automatically.
 | POST | `/auth/verify` | `{ token }` | `{ valid, user_id }` |
 | GET | `/users/:id` | — | `{ id, email, name }` |
 
+## Saved examples (Postman-style)
+
+Each main request (Auth/Users) carries **saved request/response examples** — open
+a request and use the **Examples** dropdown (top-right) to see them:
+
+| Request | Examples |
+|---------|----------|
+| Register | Success (200) · Duplicate Email (409) |
+| Login | Success (200) · Wrong Password (401) |
+| Verify Token | Valid (200) · Invalid (200, `valid:false`) |
+| Get User | Found (200) · Not Found (404) |
+
 ## Error cases (`Errors/`)
 
 | Request | Expected |
