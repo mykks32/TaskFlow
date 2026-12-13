@@ -1,5 +1,7 @@
 //! common — shared types and errors across all services.
 
+pub mod response;
+
 use thiserror::Error;
 
 pub type Result<T> = std::result::Result<T, AppError>;
