@@ -23,3 +23,48 @@ docs {
 settings {
   encodeUrl: true
 }
+
+example {
+  name: Last Page
+  description: Final page — hasNextPage false, links.next null
+
+  request: {
+    url: http://localhost:8080/projects/0b94986b-dfc0-46c0-82bf-c8005a24192a/tasks?first=2&after=MjAyNi0xMi0xM1QxNDo1NToyNi44OD...
+    method: get
+    mode: none
+  }
+
+  response: {
+    headers: {
+      content-type: application/json
+    }
+
+    status: {
+      code: 200
+      text: OK
+    }
+
+    body: {
+      type: json
+      content: '''
+        {
+          "data": [
+            { "id": "90d07fba", "project_id": "0b94986b", "title": "T3", "description": "", "status": "todo", "assignee_id": "" }
+          ],
+          "meta": {
+            "hasNextPage": false,
+            "hasPreviousPage": true,
+            "startCursor": "MjAyNi0xMi0xM1Q...",
+            "endCursor": "MjAyNi0xMi0xM1Q..."
+          },
+          "links": {
+            "self": "/projects/0b94986b/tasks?first=2&after=MjAyNi...",
+            "previous": null,
+            "next": null
+          },
+          "requestId": "437057ae-1322-47f3-80f4-89ff3bcd0f8b"
+        }
+      '''
+    }
+  }
+}

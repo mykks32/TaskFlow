@@ -116,6 +116,7 @@ services:
         APP: api-gateway
         PROFILE: ${BUILD_PROFILE:-release}
     profiles: ["apps"]
+    restart: unless-stopped
     env_file:
       - ./env/shared.env
       - ./env/api-gateway.env
@@ -137,6 +138,7 @@ services:
         APP: user-service
         PROFILE: ${BUILD_PROFILE:-release}
     profiles: ["apps"]
+    restart: unless-stopped
     env_file:
       - ./env/shared.env
       - ./env/user-service.env
@@ -157,6 +159,7 @@ services:
         APP: task-service
         PROFILE: ${BUILD_PROFILE:-release}
     profiles: ["apps"]
+    restart: unless-stopped
     env_file:
       - ./env/shared.env
       - ./env/task-service.env
@@ -177,6 +180,7 @@ services:
         APP: realtime-service
         PROFILE: ${BUILD_PROFILE:-release}
     profiles: ["apps"]
+    restart: unless-stopped
     env_file:
       - ./env/shared.env
       - ./env/realtime-service.env
@@ -194,6 +198,7 @@ services:
         APP: notification-worker
         PROFILE: ${BUILD_PROFILE:-release}
     profiles: ["apps"]
+    restart: unless-stopped
     env_file:
       - ./env/shared.env
       - ./env/notification-worker.env
