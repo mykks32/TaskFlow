@@ -1,0 +1,20 @@
+meta {
+  name: Get User - Invalid Id
+  type: http
+  seq: 6
+}
+
+get {
+  url: {{baseUrl}}/users/not-a-uuid
+  body: none
+  auth: none
+}
+
+docs {
+  A non-UUID id → HTTP 400 Bad Request { "error": "invalid user id" },
+  distinct from 404 for a well-formed but missing id.
+}
+
+settings {
+  encodeUrl: true
+}

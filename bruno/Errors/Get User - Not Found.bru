@@ -1,0 +1,19 @@
+meta {
+  name: Get User - Not Found
+  type: http
+  seq: 5
+}
+
+get {
+  url: {{baseUrl}}/users/00000000-0000-0000-0000-000000000000
+  body: none
+  auth: none
+}
+
+docs {
+  A well-formed UUID that doesn't exist → HTTP 404 Not Found.
+}
+
+settings {
+  encodeUrl: true
+}

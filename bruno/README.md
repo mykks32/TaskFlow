@@ -1,47 +1,51 @@
 # Bruno API tests
 
-gRPC request collection for TaskFlow, tested with [Bruno](https://usebruno.com).
+HTTP request collection for TaskFlow's public API (the **api-gateway**), tested
+with [Bruno](https://usebruno.com).
+
+## Layout
+
+```
+Auth/     POST /auth/register · /auth/login · /auth/verify
+Users/    GET  /users/:id
+Errors/   failure / edge cases (409, 400, 401, 404, …)
+environments/  local (localhost:8080) · docker (Kiri hostname)
+```
 
 ## Setup
 
-1. Open Bruno → **Open Collection** → select this `bruno/` folder.
-2. Import the proto so Bruno knows the service: **Collection settings → gRPC →
-   add proto file** → `crates/contracts/proto/user.proto`.
-3. Select the **local** environment (top-right). It sets `grpcUrl=localhost:50051`.
+1. Bruno → **Open Collection** → select this `bruno/` folder.
+2. Pick an environment (top-right): **local** or **docker**.
 
-## Run the service
-
-Bruno connects to the gRPC server directly, so run it on the host (not via the
-Kiri-proxied Docker port):
+## Run the API
 
 ```bash
-make up                       # Postgres/Redis/RabbitMQ
+make up                        # Postgres/Redis/RabbitMQ
 make migrate APP=user-service
-make run APP=user-service     # binds localhost:50051
+make run APP=user-service      # gRPC backend on :50051
+make run APP=api-gateway       # REST gateway on :8080
 ```
 
-## Requests (run top to bottom)
+Then run the requests top-to-bottom: **Register → Login → Verify Token → Get
+User**. Register/Login save `token` and `userId` into the environment via a
+post-response script, so later requests reuse them automatically.
 
-| # | Request | Notes |
-|---|---------|-------|
-| 1 | Register | Creates a user; saves `token` + `userId` to the environment |
-| 2 | Login | Logs the same user in; refreshes `token` |
-| 3 | Verify Token | Uses the saved `{{token}}` |
-| 4 | Get User | Uses the saved `{{userId}}` |
+## Endpoints
 
-Register/Login capture the JWT and user id into environment vars via a
-post-response script, so Verify Token / Get User work without copy-paste.
+| Method | Path | Body | Success |
+|--------|------|------|---------|
+| POST | `/auth/register` | `{ email, name, password }` | `{ token, user }` |
+| POST | `/auth/login` | `{ email, password }` | `{ token, user }` |
+| POST | `/auth/verify` | `{ token }` | `{ valid, user_id }` |
+| GET | `/users/:id` | — | `{ id, email, name }` |
 
-## Examples (error / edge cases)
+## Error cases (`Errors/`)
 
-`user-service/examples/` holds variations that exercise each failure mode:
-
-| Request | Expected gRPC status |
-|---------|----------------------|
-| Register - Duplicate Email | `ALREADY_EXISTS` |
-| Register - Missing Password | `INVALID_ARGUMENT` |
-| Login - Wrong Password | `UNAUTHENTICATED` |
-| Verify Token - Invalid | OK, body `{ valid: false }` |
-| Get User - Not Found | `NOT_FOUND` |
-| Get User - Invalid Id | `INVALID_ARGUMENT` |
-
+| Request | Expected |
+|---------|----------|
+| Register - Duplicate Email | 409 Conflict |
+| Register - Missing Password | 400 Bad Request |
+| Login - Wrong Password | 401 Unauthorized |
+| Verify Token - Invalid | 200 `{ valid: false }` |
+| Get User - Not Found | 404 Not Found |
+| Get User - Invalid Id | 400 Bad Request |

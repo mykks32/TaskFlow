@@ -1,23 +1,20 @@
 meta {
   name: Login
-  type: grpc
+  type: http
   seq: 2
 }
 
-grpc {
-  url: {{grpcUrl}}
-  method: /user.v1.UserService/Login
-  body: grpc
+post {
+  url: {{baseUrl}}/auth/login
+  body: json
   auth: none
 }
 
-body:grpc {
-  [
-    {
-      "email": "alice@example.com",
-      "password": "secret123"
-    }
-  ]
+body:json {
+  {
+    "email": "alice@example.com",
+    "password": "secret123"
+  }
 }
 
 script:post-response {
@@ -25,4 +22,8 @@ script:post-response {
     bru.setEnvVar("token", res.body.token);
     if (res.body.user) bru.setEnvVar("userId", res.body.user.id);
   }
+}
+
+settings {
+  encodeUrl: true
 }

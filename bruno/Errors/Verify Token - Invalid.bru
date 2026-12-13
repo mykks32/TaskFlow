@@ -1,0 +1,26 @@
+meta {
+  name: Verify Token - Invalid
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{baseUrl}}/auth/verify
+  body: json
+  auth: none
+}
+
+docs {
+  A malformed or expired token does NOT error — returns HTTP 200
+  { "valid": false, "user_id": "" }.
+}
+
+body:json {
+  {
+    "token": "not.a.valid.jwt"
+  }
+}
+
+settings {
+  encodeUrl: true
+}
