@@ -1,10 +1,12 @@
 //! api-gateway — public HTTP entrypoint; proxies REST calls to gRPC services.
 
 mod error;
+mod request_id;
 mod routes;
 mod state;
 
 use anyhow::Context;
+use axum::middleware;
 use tonic::transport::Channel;
 
 use contracts::user::v1::user_service_client::UserServiceClient;
@@ -32,7 +34,9 @@ async fn main() -> anyhow::Result<()> {
         .with_context(|| format!("binding {addr}"))?;
     tracing::info!("api-gateway listening on {addr} -> user-service at {user_addr}");
 
-    axum::serve(listener, routes::router(state))
+    let app = routes::router(state).layer(middleware::from_fn(request_id::middleware));
+
+    axum::serve(listener, app)
         .await
         .context("http server error")?;
 
