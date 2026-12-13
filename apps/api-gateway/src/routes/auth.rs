@@ -1,7 +1,8 @@
-//! Auth routes — proxy to user-service gRPC.
+//! Auth routes — proxy to user-service gRPC, wrapped in the standard envelope.
 
 use axum::Json;
 use axum::extract::State;
+use common::response::ApiResponse;
 
 use contracts::user::v1::{LoginRequest, RegisterRequest, VerifyTokenRequest};
 
@@ -13,56 +14,42 @@ fn to_auth(resp: contracts::user::v1::AuthResponse) -> AuthOut {
     let user = resp.user.unwrap_or_default();
     AuthOut {
         token: resp.token,
-        user: UserOut {
-            id: user.id,
-            email: user.email,
-            name: user.name,
-        },
+        user: UserOut { id: user.id, email: user.email, name: user.name },
     }
 }
 
 pub async fn register(
     State(mut state): State<AppState>,
     Json(body): Json<RegisterBody>,
-) -> Result<Json<AuthOut>, ApiError> {
+) -> Result<Json<ApiResponse<AuthOut>>, ApiError> {
     let resp = state
         .users
-        .register(RegisterRequest {
-            email: body.email,
-            name: body.name,
-            password: body.password,
-        })
+        .register(RegisterRequest { email: body.email, name: body.name, password: body.password })
         .await?
         .into_inner();
-    Ok(Json(to_auth(resp)))
+    Ok(Json(ApiResponse::ok(to_auth(resp))))
 }
 
 pub async fn login(
     State(mut state): State<AppState>,
     Json(body): Json<LoginBody>,
-) -> Result<Json<AuthOut>, ApiError> {
+) -> Result<Json<ApiResponse<AuthOut>>, ApiError> {
     let resp = state
         .users
-        .login(LoginRequest {
-            email: body.email,
-            password: body.password,
-        })
+        .login(LoginRequest { email: body.email, password: body.password })
         .await?
         .into_inner();
-    Ok(Json(to_auth(resp)))
+    Ok(Json(ApiResponse::ok(to_auth(resp))))
 }
 
 pub async fn verify(
     State(mut state): State<AppState>,
     Json(body): Json<VerifyBody>,
-) -> Result<Json<VerifyOut>, ApiError> {
+) -> Result<Json<ApiResponse<VerifyOut>>, ApiError> {
     let resp = state
         .users
         .verify_token(VerifyTokenRequest { token: body.token })
         .await?
         .into_inner();
-    Ok(Json(VerifyOut {
-        valid: resp.valid,
-        user_id: resp.user_id,
-    }))
+    Ok(Json(ApiResponse::ok(VerifyOut { valid: resp.valid, user_id: resp.user_id })))
 }
