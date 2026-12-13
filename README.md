@@ -147,6 +147,14 @@ Current endpoints:
 | PATCH | `/tasks/:id` | `{ title, description, status, updated_by }` |
 | POST | `/tasks/:id/assign` | `{ assignee_id, assigned_by }` |
 
+## Realtime (WebSocket)
+
+`realtime-service` exposes a WebSocket at `ws://localhost:8082/ws?room=<name>`.
+Text messages are broadcast to every client in the room via **Redis pub/sub**
+(channel `room:<name>`), so it scales across instances. Presence is tracked in a
+Redis set (`presence:<name>`, TTL `PRESENCE_TTL_SECS`); join/leave control
+messages carry the current member count.
+
 ## Observability
 
 - **Logs** — services log via `tracing`; the gateway logs one structured line
