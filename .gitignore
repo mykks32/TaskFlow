@@ -2,6 +2,9 @@
 /target/
 **/target/
 
+# Vendored crates (regenerated with `make vendor` for offline Docker builds)
+/vendor/
+
 # Environment (real env files are secret; templates in env.example/ are tracked)
 /env/
 .env

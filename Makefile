@@ -8,7 +8,7 @@ COMPOSE := docker compose --project-directory . -f docker/docker-compose.yml --e
 # Source shared + per-service env, then export, for local (host) runs.
 LOADENV = set -a && . ./env/shared.env && . ./env/$(APP).env && set +a
 
-.PHONY: help setup up stack down restart logs ps build check fmt fmt-check lint test run run-all migrate migrate-all image
+.PHONY: help setup up stack vendor down restart logs ps build check fmt fmt-check lint test run run-all migrate migrate-all image
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | \
@@ -22,7 +22,10 @@ setup: ## Install required tooling (protoc, sqlx-cli)
 up: ## Start infrastructure in the background
 	$(COMPOSE) up -d
 
-stack: ## Build + run everything (infra + all services) in Docker (debug profile)
+vendor: ## Vendor crates into ./vendor for offline Docker builds
+	cargo vendor vendor >/dev/null && echo "vendored → ./vendor"
+
+stack: vendor ## Build + run everything (infra + all services) in Docker (debug profile)
 	BUILD_PROFILE=debug $(COMPOSE) --profile apps up -d --build
 
 down: ## Stop infrastructure

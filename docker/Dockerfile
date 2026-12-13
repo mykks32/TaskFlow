@@ -20,12 +20,17 @@ RUN apt-get update \
 
 COPY . .
 
-# Cache the cargo registry and target dir across builds. Binaries are copied out
-# of the (cache-mounted) target dir into /build/bin so they persist in the layer.
-RUN --mount=type=cache,target=/usr/local/cargo/registry \
-    --mount=type=cache,target=/build/target \
+# Build fully OFFLINE from vendored crates (run `make vendor` first to populate
+# ./vendor). The Docker VM's network to crates.io is unreliable, so vendoring
+# avoids any crate downloads during the build.
+RUN mkdir -p .cargo \
+    && printf '[source.crates-io]\nreplace-with = "vendored-sources"\n\n[source.vendored-sources]\ndirectory = "vendor"\n' > .cargo/config.toml
+
+# Binaries are copied out of the (cache-mounted) target dir into /build/bin so
+# they persist in the image layer.
+RUN --mount=type=cache,target=/build/target \
     if [ "$PROFILE" = "release" ]; then FLAG=--release; DIR=release; else FLAG=; DIR=debug; fi \
-    && cargo build $FLAG --workspace \
+    && cargo build --offline $FLAG --workspace \
     && mkdir -p /build/bin \
     && cp target/$DIR/api-gateway \
           target/$DIR/user-service \
