@@ -3156,7 +3156,7 @@ name = "task-service"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "axum",
+ "base64",
  "chrono",
  "common",
  "config",
@@ -3165,14 +3165,12 @@ dependencies = [
  "messaging",
  "observability",
  "prost",
- "redis",
  "serde",
  "serde_json",
  "sqlx",
+ "thiserror 2.0.21",
  "tokio",
  "tonic",
- "tower 0.5.3",
- "tower-http",
  "tracing",
  "uuid",
 ]

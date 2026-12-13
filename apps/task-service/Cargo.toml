@@ -12,22 +12,24 @@ contracts.workspace = true
 observability.workspace = true
 messaging.workspace = true
 
-# External
-tokio.workspace = true
-axum.workspace = true
-tower.workspace = true
-tower-http.workspace = true
+# gRPC
 tonic.workspace = true
 prost.workspace = true
+
+# Data / messaging
+sqlx.workspace = true
+lapin.workspace = true
+
+# Runtime / utils
+tokio.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-sqlx.workspace = true
-redis.workspace = true
-lapin.workspace = true
 tracing.workspace = true
 anyhow.workspace = true
+thiserror.workspace = true
 uuid.workspace = true
 chrono.workspace = true
+base64.workspace = true
 
 [lints]
 workspace = true
