@@ -14,7 +14,11 @@ pub async fn get_user(
     State(mut state): State<AppState>,
     Path(id): Path<String>,
 ) -> Result<Json<ApiResponse<UserOut>>, ApiError> {
-    let user = state.users.get_user(GetUserRequest { id }).await?.into_inner();
+    let user = state
+        .users
+        .get_user(GetUserRequest { id })
+        .await?
+        .into_inner();
     Ok(Json(ApiResponse::ok(UserOut {
         id: user.id,
         email: user.email,

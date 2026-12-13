@@ -28,13 +28,19 @@ pub struct ApiResponse<T> {
 
 impl<T> ApiResponse<T> {
     pub fn ok(data: T) -> Self {
-        Self { data: Some(data), error: None }
+        Self {
+            data: Some(data),
+            error: None,
+        }
     }
 
     pub fn error(status: impl Into<String>, message: impl Into<String>) -> Self {
         Self {
             data: None,
-            error: Some(ApiErrorBody { status: status.into(), message: message.into() }),
+            error: Some(ApiErrorBody {
+                status: status.into(),
+                message: message.into(),
+            }),
         }
     }
 }

@@ -37,7 +37,13 @@ async fn main() -> anyhow::Result<()> {
 
     let metrics = observability::metrics::init();
     let app = routes::router(state)
-        .route("/metrics", get(move || { let m = metrics.clone(); async move { m.render() } }))
+        .route(
+            "/metrics",
+            get(move || {
+                let m = metrics.clone();
+                async move { m.render() }
+            }),
+        )
         .layer(middleware::from_fn(request_id::middleware));
 
     axum::serve(listener, app)
