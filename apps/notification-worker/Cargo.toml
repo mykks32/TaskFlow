@@ -1,0 +1,24 @@
+[package]
+name = "notification-worker"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+# Internal
+common.workspace = true
+config.workspace = true
+contracts.workspace = true
+observability.workspace = true
+messaging.workspace = true
+
+# External
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+lapin.workspace = true
+redis.workspace = true
+tracing.workspace = true
+anyhow.workspace = true
+uuid.workspace = true
+chrono.workspace = true
