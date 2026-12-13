@@ -1,8 +1,11 @@
 # Rust
 /target/
+**/target/
 
-# Environment
+# Environment (real env files are secret; templates in env.example/ are tracked)
+/env/
 .env
+.env.*
 
 # OS
 .DS_Store
