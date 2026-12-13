@@ -1,4 +1,6 @@
-//! observability — tracing/logging setup shared across services.
+//! observability — tracing/logging + metrics setup shared across services.
+
+pub mod metrics;
 
 use tracing_subscriber::{EnvFilter, fmt};
 
