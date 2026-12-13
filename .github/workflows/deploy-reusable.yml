@@ -24,7 +24,7 @@ jobs:
       matrix:
         app: [api-gateway, user-service, task-service, realtime-service, notification-worker]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - id: repo
         name: Lowercase repo path (GHCR requires lowercase)
@@ -58,7 +58,7 @@ jobs:
     # prod) and environment secrets apply.
     environment: ${{ inputs.environment }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Deploy
         run: |

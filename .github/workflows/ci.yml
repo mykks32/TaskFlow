@@ -13,7 +13,7 @@ jobs:
     name: fmt · clippy · test
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Install protoc
         run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
@@ -68,7 +68,7 @@ jobs:
       REDIS_URL: redis://localhost:6379
       RABBITMQ_URL: amqp://taskflow:taskflow@localhost:5672/%2f
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Install protoc + psql client
         run: sudo apt-get update && sudo apt-get install -y protobuf-compiler postgresql-client
