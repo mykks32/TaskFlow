@@ -1,0 +1,27 @@
+meta {
+  name: Register - Duplicate Email
+  type: grpc
+  seq: 1
+}
+
+grpc {
+  url: {{grpcUrl}}
+  method: /user.v1.UserService/Register
+  body: grpc
+  auth: none
+}
+
+docs {
+  Registering an email that already exists returns gRPC status ALREADY_EXISTS
+  ("email already registered"). Run the main Register first, then this.
+}
+
+body:grpc {
+  [
+    {
+      "email": "alice@example.com",
+      "name": "Alice Again",
+      "password": "secret123"
+    }
+  ]
+}

@@ -31,3 +31,17 @@ make run APP=user-service     # binds localhost:50051
 
 Register/Login capture the JWT and user id into environment vars via a
 post-response script, so Verify Token / Get User work without copy-paste.
+
+## Examples (error / edge cases)
+
+`user-service/examples/` holds variations that exercise each failure mode:
+
+| Request | Expected gRPC status |
+|---------|----------------------|
+| Register - Duplicate Email | `ALREADY_EXISTS` |
+| Register - Missing Password | `INVALID_ARGUMENT` |
+| Login - Wrong Password | `UNAUTHENTICATED` |
+| Verify Token - Invalid | OK, body `{ valid: false }` |
+| Get User - Not Found | `NOT_FOUND` |
+| Get User - Invalid Id | `INVALID_ARGUMENT` |
+

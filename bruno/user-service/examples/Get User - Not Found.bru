@@ -1,0 +1,25 @@
+meta {
+  name: Get User - Not Found
+  type: grpc
+  seq: 5
+}
+
+grpc {
+  url: {{grpcUrl}}
+  method: /user.v1.UserService/GetUser
+  body: grpc
+  auth: none
+}
+
+docs {
+  A well-formed UUID that doesn't exist returns gRPC status NOT_FOUND.
+  A non-UUID string returns INVALID_ARGUMENT ("invalid user id").
+}
+
+body:grpc {
+  [
+    {
+      "id": "00000000-0000-0000-0000-000000000000"
+    }
+  ]
+}

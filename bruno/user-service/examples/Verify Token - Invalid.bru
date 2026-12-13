@@ -1,0 +1,25 @@
+meta {
+  name: Verify Token - Invalid
+  type: grpc
+  seq: 4
+}
+
+grpc {
+  url: {{grpcUrl}}
+  method: /user.v1.UserService/VerifyToken
+  body: grpc
+  auth: none
+}
+
+docs {
+  A malformed or expired token does NOT error — VerifyToken returns
+  { "valid": false, "userId": "" }.
+}
+
+body:grpc {
+  [
+    {
+      "token": "not.a.valid.jwt"
+    }
+  ]
+}
