@@ -14,6 +14,11 @@ license = "MIT"
 # Service scaffolds intentionally pre-wire dependencies they don't use yet.
 unused_dependencies = "allow"
 
+[workspace.lints.clippy]
+# gRPC's `tonic::Status` is a large error type (generated code returns it too);
+# boxing it everywhere adds noise without real benefit here.
+result_large_err = "allow"
+
 [workspace.dependencies]
 # Internal crates
 common = { path = "crates/common" }
