@@ -102,6 +102,46 @@ make migrate-all                       # migrate all data-owning services
 make image   APP=<service>             # build its Docker image
 ```
 
+## HTTP API & response format
+
+The **api-gateway** exposes the public REST API (proxying to the gRPC services)
+and every response uses one envelope (defined in `crates/common/response.rs`):
+
+```jsonc
+// single resource
+{ "data": { … }, "error": null }
+// error
+{ "data": null, "error": { "status": "NOT_FOUND", "message": "user not found" } }
+```
+
+HTTP status codes map from the backend gRPC `Status` (e.g. `ALREADY_EXISTS`→409,
+`UNAUTHENTICATED`→401, `NOT_FOUND`→404, `INVALID_ARGUMENT`→400).
+
+**Pagination** (list endpoints) follows the cursor-based
+[`@mykks32/pagination-cursor`](https://github.com/mykks32/pagination.crux)
+standard — `{ data, meta, links }`:
+
+```jsonc
+{
+  "data": [ … ],
+  "meta":  { "count": 135, "hasNextPage": true, "hasPreviousPage": false,
+             "startCursor": "…", "endCursor": "…" },
+  "links": { "self": "…", "previous": null, "next": "…" }
+}
+```
+
+Query params: `first` / `last` (page size), `after` / `before` (cursor),
+`search`, `sort`, `order` (`asc`/`desc`), `include` / `exclude`.
+
+Current endpoints:
+
+| Method | Path | Body |
+|--------|------|------|
+| POST | `/auth/register` | `{ email, name, password }` |
+| POST | `/auth/login` | `{ email, password }` |
+| POST | `/auth/verify` | `{ token }` |
+| GET | `/users/:id` | — |
+
 ## gRPC contracts
 
 Service/message definitions live in `crates/contracts/proto/*.proto` and are
