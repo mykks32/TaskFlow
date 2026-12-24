@@ -1,27 +1,32 @@
-//! gRPC controller — maps the generated TaskService RPCs onto the services.
+//! gRPC controller: maps the generated `TaskService` RPCs onto the projects and tasks services.
 
 use tonic::{Request, Response, Status};
 
 use contracts::task::v1::{
-    AssignTaskRequest, CreateProjectRequest, CreateTaskRequest, ListTasksRequest,
-    ListTasksResponse, PageInfo, Project as PbProject, Task as PbTask, UpdateTaskRequest,
-    task_service_server::TaskService,
+    AssignTaskRequest, CheckProjectAccessRequest, CheckProjectAccessResponse, CreateProjectRequest,
+    CreateTaskRequest, ListTasksRequest, ListTasksResponse, PageInfo, Project as PbProject,
+    Task as PbTask, UpdateTaskRequest, task_service_server::TaskService,
 };
 
 use crate::modules::projects::{ProjectsService, entity::Project};
 use crate::modules::tasks::{TasksService, entity::Task};
 
+/// Implements the generated `TaskService` trait by delegating to the feature services.
+///
+/// `AppError` converts to `Status` via `?` (see `common::error`).
 pub struct TaskController {
     projects: ProjectsService,
     tasks: TasksService,
 }
 
 impl TaskController {
+    /// Creates the controller from its services.
     pub fn new(projects: ProjectsService, tasks: TasksService) -> Self {
         Self { projects, tasks }
     }
 }
 
+/// Converts a domain project into its protobuf message (UUIDs become strings).
 fn project_to_pb(p: Project) -> PbProject {
     PbProject {
         id: p.id.to_string(),
@@ -30,6 +35,7 @@ fn project_to_pb(p: Project) -> PbProject {
     }
 }
 
+/// Converts a domain task into its protobuf message; an unassigned task gets an empty `assignee_id`.
 fn task_to_pb(t: Task) -> PbTask {
     PbTask {
         id: t.id.to_string(),
@@ -41,8 +47,10 @@ fn task_to_pb(t: Task) -> PbTask {
     }
 }
 
+/// gRPC handlers; each unwraps the request and delegates to a service.
 #[tonic::async_trait]
 impl TaskService for TaskController {
+    /// Creates a project owned by `owner_id`. Empty name or bad owner id gives `INVALID_ARGUMENT`.
     async fn create_project(
         &self,
         request: Request<CreateProjectRequest>,
@@ -52,6 +60,7 @@ impl TaskService for TaskController {
         Ok(Response::new(project_to_pb(project)))
     }
 
+    /// Creates a task in a project. Empty title or unknown project gives `INVALID_ARGUMENT`.
     async fn create_task(
         &self,
         request: Request<CreateTaskRequest>,
@@ -64,6 +73,7 @@ impl TaskService for TaskController {
         Ok(Response::new(task_to_pb(task)))
     }
 
+    /// Updates a task. Invalid status gives `INVALID_ARGUMENT`; unknown task gives `NOT_FOUND`.
     async fn update_task(
         &self,
         request: Request<UpdateTaskRequest>,
@@ -76,6 +86,7 @@ impl TaskService for TaskController {
         Ok(Response::new(task_to_pb(task)))
     }
 
+    /// Assigns a task to a user. Unknown task gives `NOT_FOUND`.
     async fn assign_task(
         &self,
         request: Request<AssignTaskRequest>,
@@ -88,6 +99,18 @@ impl TaskService for TaskController {
         Ok(Response::new(task_to_pb(task)))
     }
 
+    /// Reports whether a user owns a project or is assigned a task in it. Bad UUIDs give
+    /// `INVALID_ARGUMENT`; an unknown project is simply `allowed: false`.
+    async fn check_project_access(
+        &self,
+        request: Request<CheckProjectAccessRequest>,
+    ) -> Result<Response<CheckProjectAccessResponse>, Status> {
+        let r = request.into_inner();
+        let allowed = self.projects.has_access(&r.project_id, &r.user_id).await?;
+        Ok(Response::new(CheckProjectAccessResponse { allowed }))
+    }
+
+    /// Lists a project's tasks one page at a time. A bad cursor gives `INVALID_ARGUMENT`.
     async fn list_tasks(
         &self,
         request: Request<ListTasksRequest>,
@@ -96,6 +119,7 @@ impl TaskService for TaskController {
         let page = self.tasks.list(r.project_id, r.first, r.after).await?;
         Ok(Response::new(ListTasksResponse {
             tasks: page.tasks.into_iter().map(task_to_pb).collect(),
+            // Missing cursors (empty page) are sent as empty strings, the protobuf default.
             page_info: Some(PageInfo {
                 has_next_page: page.has_next_page,
                 has_previous_page: page.has_previous_page,

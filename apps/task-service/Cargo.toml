@@ -31,5 +31,9 @@ uuid.workspace = true
 chrono.workspace = true
 base64.workspace = true
 
+[dev-dependencies]
+# Management API client for the broker-drop integration test (plain HTTP only)
+reqwest.workspace = true
+
 [lints]
 workspace = true

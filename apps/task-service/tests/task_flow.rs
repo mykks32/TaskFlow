@@ -21,9 +21,12 @@ use task_service::modules::projects::{ProjectsRepository, ProjectsService};
 use task_service::modules::tasks::{TasksRepository, TasksService};
 use tonic::transport::Server;
 
+/// Drives the full gRPC surface against real Postgres and RabbitMQ: create a project and
+/// three tasks, page through them with a cursor, update, reject a bad status, and assign.
 #[tokio::test]
 #[ignore = "requires Postgres + RabbitMQ (make up)"]
 async fn project_task_flow_with_pagination() {
+    // Defaults match the local `make up` stack; override via env in CI.
     let db = std::env::var("TASK_DATABASE_URL")
         .unwrap_or_else(|_| "postgres://taskflow:taskflow@localhost:5432/taskflow_tasks".into());
     let amqp = std::env::var("RABBITMQ_URL")
@@ -58,6 +61,7 @@ async fn project_task_flow_with_pagination() {
         ProjectsService::new(ProjectsRepository::new(pool.clone())),
         TasksService::new(TasksRepository::new(pool), events),
     );
+    // Fixed test port; the server runs in the background for the rest of the test.
     let addr = "127.0.0.1:50262".parse().unwrap();
     tokio::spawn(async move {
         Server::builder()
@@ -66,6 +70,7 @@ async fn project_task_flow_with_pagination() {
             .await
             .unwrap();
     });
+    // Give the server a moment to bind before the client connects.
     tokio::time::sleep(Duration::from_millis(300)).await;
 
     let mut client = TaskServiceClient::connect("http://127.0.0.1:50262")
@@ -97,7 +102,7 @@ async fn project_task_flow_with_pagination() {
             .unwrap();
     }
 
-    // Page 1 (first=2) → 2 tasks, more to come.
+    // Page 1 (first=2) returns 2 tasks, more to come.
     let p1 = client
         .list_tasks(ListTasksRequest {
             project_id: project.id.clone(),
@@ -112,7 +117,7 @@ async fn project_task_flow_with_pagination() {
     assert!(pi1.has_next_page);
     assert!(!pi1.has_previous_page);
 
-    // Page 2 (after end_cursor) → remaining 1 task.
+    // Page 2 (after end_cursor) returns the remaining 1 task.
     let p2 = client
         .list_tasks(ListTasksRequest {
             project_id: project.id.clone(),
@@ -143,7 +148,7 @@ async fn project_task_flow_with_pagination() {
     assert_eq!(updated.status, "in_progress");
     assert_eq!(updated.title, "Renamed");
 
-    // Invalid status → error.
+    // An invalid status must be rejected.
     let bad = client
         .update_task(UpdateTaskRequest {
             id: task_id.clone(),
