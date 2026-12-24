@@ -1,0 +1,158 @@
+# App services; run with compose.deps.yaml (`make stack`). On AWS, ECS runs the same images.
+name: taskflow
+
+# env files say localhost (for `make run`); containers use service names
+x-infra-hosts: &infra-hosts
+  REDIS_URL: redis://redis:6379
+  RABBITMQ_URL: amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672/%2f
+  # structured logs for Alloy → Loki
+  LOG_FORMAT: json
+
+x-build: &svc-build
+  # repo root: the workspace needs every crate
+  context: .
+  dockerfile: docker/Dockerfile
+
+# from `# Build` in env/shared.env; `:?` fails if missing
+x-build-args: &build-args
+  BUILDER_IMAGE: ${BUILDER_IMAGE:?}
+  RUNTIME_IMAGE: ${RUNTIME_IMAGE:?}
+  APT_PACKAGES: ${APT_PACKAGES:?}
+  # `make stack` sets debug from the shell
+  PROFILE: ${PROFILE:?}
+  BINS: ${BINS:?}
+  RUN_USER: ${RUN_USER:?}
+
+# same hardening as the ECS task definitions
+x-app: &app
+  restart: unless-stopped
+  # read-only root filesystem
+  read_only: true
+  # no Linux capabilities
+  cap_drop: [ALL]
+  # no setuid escalation
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: json-file
+    # cap local disk use
+    options: { max-size: "10m", max-file: "3" }
+
+# Healthcheck timing shared by the services; start_period covers startup and migrations.
+x-health: &health
+  interval: 10s
+  timeout: 5s
+  retries: 3
+  start_period: 20s
+
+services:
+  # HTTP entrypoint; proxies to the gRPC services
+  api-gateway:
+    build: { <<: *svc-build, args: { <<: *build-args, APP: api-gateway } }
+    <<: *app
+    # HTTP 200 from /health
+    healthcheck:
+      <<: *health
+      test: ["CMD", "/usr/local/bin/healthcheck", "http://127.0.0.1:8080/health"]
+    # later files and `environment:` override earlier ones
+    env_file:
+      - ./env/shared.env
+      - ./env/api-gateway.env
+    environment:
+      <<: *infra-hosts
+      # Fixed in-container port; the env file's value only sets the host side in `ports:`.
+      API_GATEWAY_PORT: "8080"
+      USER_SERVICE_ADDR: http://user-service:50051
+      TASK_SERVICE_ADDR: http://task-service:50052
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+    ports:
+      # localhost only
+      - "${BIND_ADDRESS:-127.0.0.1}:${API_GATEWAY_PORT:-8080}:8080"
+
+  # users, auth, JWT; owns taskflow_users
+  user-service:
+    build: { <<: *svc-build, args: { <<: *build-args, APP: user-service } }
+    <<: *app
+    # gRPC port accepts connections
+    healthcheck:
+      <<: *health
+      test: ["CMD", "/usr/local/bin/healthcheck", "127.0.0.1:50051"]
+    env_file:
+      - ./env/shared.env
+      - ./env/user-service.env
+    environment:
+      <<: *infra-hosts
+      # Fixed in-container port; the env file's value only sets the host side in `ports:`.
+      USER_SERVICE_GRPC_PORT: "50051"
+      USER_DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/taskflow_users
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+    ports:
+      # gRPC
+      - "${BIND_ADDRESS:-127.0.0.1}:${USER_SERVICE_GRPC_PORT:-50051}:50051"
+
+  # projects, tasks, assignments; owns taskflow_tasks, publishes task events
+  task-service:
+    build: { <<: *svc-build, args: { <<: *build-args, APP: task-service } }
+    <<: *app
+    # gRPC port accepts connections
+    healthcheck:
+      <<: *health
+      test: ["CMD", "/usr/local/bin/healthcheck", "127.0.0.1:50052"]
+    env_file:
+      - ./env/shared.env
+      - ./env/task-service.env
+    environment:
+      <<: *infra-hosts
+      # Fixed in-container port; the env file's value only sets the host side in `ports:`.
+      TASK_SERVICE_GRPC_PORT: "50052"
+      TASK_DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/taskflow_tasks
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+    ports:
+      # gRPC
+      - "${BIND_ADDRESS:-127.0.0.1}:${TASK_SERVICE_GRPC_PORT:-50052}:50052"
+
+  # WebSocket rooms and presence, state in Redis
+  realtime-service:
+    build: { <<: *svc-build, args: { <<: *build-args, APP: realtime-service } }
+    <<: *app
+    # HTTP 200 from /health
+    healthcheck:
+      <<: *health
+      test: ["CMD", "/usr/local/bin/healthcheck", "http://127.0.0.1:${REALTIME_SERVICE_PORT:-8082}/health"]
+    env_file:
+      - ./env/shared.env
+      - ./env/realtime-service.env
+    environment:
+      <<: *infra-hosts
+      USER_SERVICE_ADDR: http://user-service:50051
+      TASK_SERVICE_ADDR: http://task-service:50052
+    depends_on:
+      redis: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+      user-service: { condition: service_healthy }
+      task-service: { condition: service_healthy }
+    ports:
+      # service listens on this port too
+      - "${BIND_ADDRESS:-127.0.0.1}:${REALTIME_SERVICE_PORT:-8082}:${REALTIME_SERVICE_PORT:-8082}"
+
+  # consumes task events; no inbound port
+  notification-worker:
+    build: { <<: *svc-build, args: { <<: *build-args, APP: notification-worker } }
+    <<: *app
+    # No port to probe; `restart: unless-stopped` recovers it if the process exits.
+    env_file:
+      - ./env/shared.env
+      - ./env/notification-worker.env
+    environment:
+      <<: *infra-hosts
+    depends_on:
+      rabbitmq: { condition: service_healthy }
+      redis: { condition: service_healthy }

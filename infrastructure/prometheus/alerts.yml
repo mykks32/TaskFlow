@@ -1,0 +1,29 @@
+# Alert rules shared by local Prometheus and Amazon Managed Prometheus; keep them PromQL-only and environment-agnostic.
+groups:
+  - name: services
+    rules:
+      # A target that fails scrapes means the service is down or unreachable.
+      # 2m tolerates a single missed scrape and a normal container restart.
+      - alert: ServiceDown
+        expr: up == 0
+        for: 2m
+        labels: { severity: critical }
+        annotations: { summary: "{{ $labels.service }} is not being scraped" }
+      # Share of 5xx responses over 5m, per service. Dividing by total traffic keeps
+      # the 5% threshold meaningful at any request rate. 10m filters short deploy blips.
+      - alert: HighErrorRate
+        expr: >
+          sum by (service) (rate(http_requests_total{status=~"5.."}[5m]))
+          / sum by (service) (rate(http_requests_total[5m])) > 0.05
+        for: 10m
+        labels: { severity: critical }
+        annotations: { summary: "{{ $labels.service }} has over 5% errors" }
+      # p95 latency from histogram buckets; `le` must stay in the sum for histogram_quantile.
+      # Warning only: slow but serving. 10m avoids paging on cold starts or load spikes.
+      - alert: HighLatency
+        expr: >
+          histogram_quantile(0.95, sum by (le, service)
+          (rate(http_request_duration_seconds_bucket[5m]))) > 0.5
+        for: 10m
+        labels: { severity: warning }
+        annotations: { summary: "{{ $labels.service }} p95 is over 500 ms" }

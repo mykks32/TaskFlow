@@ -1,23 +1,27 @@
-// Grafana Alloy — discover running containers via the Docker socket, tail
-// their logs, label them by compose service/project, and push to Loki.
+// Grafana Alloy: tails Docker container logs and pushes them to Loki.
 
+// Discover every running container through the Docker socket (mounted read-only in compose.monitoring.yaml).
 discovery.docker "containers" {
   host = "unix:///var/run/docker.sock"
 }
 
+// Keep only three useful labels (service, project, container) in place of the raw __meta_docker_* labels.
 discovery.relabel "containers" {
   targets = discovery.docker.containers.targets
 
+  // Compose service name (e.g. api-gateway); matches the `service` label used for metrics.
   rule {
     source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
     target_label  = "service"
   }
 
+  // Compose project (taskflow), to tell stacks apart if several run on one host.
   rule {
     source_labels = ["__meta_docker_container_label_com_docker_compose_project"]
     target_label  = "project"
   }
 
+  // Docker reports names with a leading slash; strip it.
   rule {
     source_labels = ["__meta_docker_container_name"]
     regex         = "/(.*)"
@@ -25,12 +29,14 @@ discovery.relabel "containers" {
   }
 }
 
+// Read logs of the discovered containers and send them to the Loki writer below.
 loki.source.docker "containers" {
   host       = "unix:///var/run/docker.sock"
   targets    = discovery.relabel.containers.output
   forward_to = [loki.write.default.receiver]
 }
 
+// Loki is reached by its compose service name on the monitoring network.
 loki.write "default" {
   endpoint {
     url = "http://loki:3100/loki/api/v1/push"

@@ -10,5 +10,11 @@
 .env
 .env.*
 
+# Terraform (keep .terraform.lock.hcl tracked)
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+
 # OS
 .DS_Store

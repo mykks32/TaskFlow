@@ -1,11 +1,15 @@
+# Tells Grafana to load dashboard JSON files from this directory (taskflow.json).
 apiVersion: 1
 
 providers:
   - name: TaskFlow
     orgId: 1
+    # Empty puts dashboards in the General folder.
     folder: ""
     type: file
+    # Allow deleting and editing in the UI; edits are lost if the JSON file changes.
     disableDeletion: false
     allowUiUpdates: true
     options:
+      # Container path of the provisioning mount from compose.monitoring.yaml.
       path: /etc/grafana/provisioning/dashboards

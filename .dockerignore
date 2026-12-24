@@ -1,14 +1,31 @@
+# Kept out of the build context: faster builds, and no secrets in the builder.
+
 target/
 .git/
 .github/
 .claude/
+
+# Config and secrets: services get them at runtime, never at build time.
 env/
 env.example/
 .env
 .env.*
+
 *.md
 .gitignore
 .dockerignore
 docker/
 infrastructure/
+
+# The image pins Rust via BUILDER_IMAGE; this file would make rustup download another toolchain.
 rust-toolchain.toml
+
+**/*.pem
+**/*.key
+**/*.tfstate*
+**/.terraform
+
+# Cargo checksums every vendored file, including test certs some crates ship.
+# vendor/ is cargo-generated; never put real keys in it.
+!vendor/**/*.pem
+!vendor/**/*.key

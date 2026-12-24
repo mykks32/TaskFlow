@@ -1,14 +1,19 @@
+# Grafana data sources loaded at startup, so no manual setup is needed after `make up`.
 apiVersion: 1
 
 datasources:
+  # Metrics. Fixed uid lets dashboard JSON reference it; URLs use compose service names.
   - name: Prometheus
     type: prometheus
     uid: prometheus
+    # proxy: Grafana's backend queries it, so the browser needs no direct access.
     access: proxy
     url: http://prometheus:9090
+    # Default source for panels that don't name one.
     isDefault: true
     editable: true
 
+  # Logs shipped by Alloy.
   - name: Loki
     type: loki
     uid: loki

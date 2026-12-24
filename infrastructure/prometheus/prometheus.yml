@@ -1,17 +1,27 @@
+# Local Prometheus config for `make up`; scrapes the TaskFlow services and evaluates alerts.
 global:
+  # 15s balances dashboard resolution against local storage and CPU use.
   scrape_interval: 15s
+  # Match the scrape interval so alerts see every new sample.
   evaluation_interval: 15s
 
+# Mounted from the same file Terraform loads into Amazon Managed Prometheus
+# (infrastructure/terraform/app/monitoring.tf), so local and AWS alerts never drift.
+rule_files: [/etc/prometheus/alerts.yml]
+
 scrape_configs:
+  # Prometheus scrapes itself to expose its own health (up, TSDB and rule metrics).
   - job_name: prometheus
     static_configs:
       - targets: ["localhost:9090"]
 
-  # TaskFlow services expose /metrics. Targets use compose service names
-  # (Prometheus runs on the same network as the app containers via `make stack`).
+  # Application metrics. Targets use compose service names, which only resolve
+  # when Prometheus shares the app network, i.e. after `make stack`.
   - job_name: taskflow
     metrics_path: /metrics
     static_configs:
+      # Only the gateway serves /metrics today, on its HTTP port (not a separate metrics port).
+      # The `service` label is what alerts.yml groups and reports by.
       - targets: ["api-gateway:8080"]
         labels: { service: api-gateway }
       # realtime-service:8082 will be added once it exposes /metrics.

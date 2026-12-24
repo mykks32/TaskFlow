@@ -1,0 +1,12 @@
+[package]
+name = "healthcheck"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Container healthcheck probe for the distroless images (no shell or curl there)."
+
+# Standard library only: keeps the binary tiny and the build fast.
+[dependencies]
+
+[lints]
+workspace = true
