@@ -44,9 +44,10 @@ jobs:
       - name: Test (unit)
         run: cargo test --workspace
 
-  # Runs the #[ignore] tests against real Postgres, Redis and RabbitMQ service containers.
+  # Against real Postgres, Redis and RabbitMQ containers and the running services: the
+  # #[ignore] integration tests, the gateway end-to-end test and the Bruno collection.
   integration:
-    name: integration (postgres · redis · rabbitmq)
+    name: integration · e2e · bruno
     runs-on: ubuntu-latest
     # Containers on the runner; health checks hold the steps until each is ready.
     services:
