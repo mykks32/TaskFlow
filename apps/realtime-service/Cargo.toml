@@ -9,6 +9,8 @@ license.workspace = true
 common.workspace = true
 config.workspace = true
 observability.workspace = true
+contracts.workspace = true
+messaging.workspace = true
 
 # Runtime / web / redis
 tokio.workspace = true
@@ -20,9 +22,18 @@ futures-util.workspace = true
 tracing.workspace = true
 anyhow.workspace = true
 uuid.workspace = true
+lapin.workspace = true
+tonic.workspace = true
+thiserror.workspace = true
+chrono.workspace = true
 
 [dev-dependencies]
 tokio-tungstenite = "0.24"
+# In-process backends for integration tests (real gRPC servers on ephemeral ports).
+user-service = { path = "../user-service" }
+task-service = { path = "../task-service" }
+notification-worker = { path = "../notification-worker" }
+sqlx.workspace = true
 
 [lints]
 workspace = true

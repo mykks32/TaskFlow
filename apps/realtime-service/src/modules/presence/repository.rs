@@ -1,14 +1,22 @@
-//! Presence tracking via a Redis set per room (`presence:<room>`).
+//! Presence data access via a Redis set per room (`presence:<room>`).
 
 use redis::AsyncCommands;
 
 use crate::state::AppState;
 
+/// Redis set key holding the client ids present in a room.
 fn key(room: &str) -> String {
     format!("presence:{room}")
 }
 
 /// Add a client to the room's presence set; returns the member count.
+///
+/// Resets the key TTL to `presence_ttl_secs` on every join. The TTL is not refreshed afterwards, so
+/// the whole set expires that long after the latest join even if clients are still connected.
+///
+/// # Errors
+///
+/// Fails if any Redis command fails.
 pub async fn join(state: &AppState, room: &str, client_id: &str) -> anyhow::Result<u64> {
     let mut conn = state.publisher.clone();
     let k = key(room);
@@ -19,6 +27,10 @@ pub async fn join(state: &AppState, room: &str, client_id: &str) -> anyhow::Resu
 }
 
 /// Remove a client from the room's presence set; returns the member count.
+///
+/// # Errors
+///
+/// Fails if any Redis command fails.
 pub async fn leave(state: &AppState, room: &str, client_id: &str) -> anyhow::Result<u64> {
     let mut conn = state.publisher.clone();
     let k = key(room);
@@ -27,14 +39,6 @@ pub async fn leave(state: &AppState, room: &str, client_id: &str) -> anyhow::Res
     Ok(count)
 }
 
-/// Build a presence control message.
-pub fn event(event: &str, room: &str, client_id: &str, clients: u64) -> String {
-    serde_json::json!({
-        "type": "presence",
-        "event": event,
-        "room": room,
-        "client": client_id,
-        "clients": clients,
-    })
-    .to_string()
-}
+#[cfg(test)]
+#[path = "repository_tests.rs"]
+mod tests;
