@@ -10,10 +10,13 @@ post {
   auth: none
 }
 
+headers {
+  Authorization: Bearer {{token}}
+}
+
 body:json {
   {
-    "assignee_id": "{{userId}}",
-    "assigned_by": "{{userId}}"
+    "assignee_id": "{{userId}}"
   }
 }
 
@@ -35,17 +38,29 @@ docs {
   `POST /tasks/:id/assign` assigns a task to a user. Publishes a `TaskAssigned`
   event. Repeating the same assignment is idempotent (200, same body).
 
-  Body (required): `assignee_id`, `assigned_by` (UUIDs).
+  Needs `Authorization: Bearer {{token}}` (run Register or Login first). The
+  caller's identity comes from the token; any `assigned_by` still sent in the body is ignored.
+
+  Authorization: only the project's OWNER may assign (a member who is not the
+  owner gets 403). This request assigns `{{userId}}`, yourself, which works
+  because Create Project made you the owner. The assigner recorded on the
+  `TaskAssigned` event is the caller.
+
+  Body (required): `assignee_id` (UUID). There is no `assigned_by`.
   Success: the task, with `assignee_id` set.
 
   Errors:
+  - 401 UNAUTHENTICATED: missing, malformed, invalid or expired token (checked
+    first, before the body and the ids; `WWW-Authenticate: Bearer`).
+  - 403 PERMISSION_DENIED: the caller does not own the task's project.
   - 400 INVALID_ARGUMENT: task id or `assignee_id` is not a UUID.
   - 404 NOT_FOUND: no task with that id.
   - 422 (text/plain): a field is missing.
-  - 503 UNAVAILABLE: task-service unreachable.
+  - 503 UNAVAILABLE: task-service or (for token checks) user-service unreachable.
 
   422 (missing/mistyped JSON field) and 415 (no `content-type: application/json`)
   come from the gateway's JSON extractor as text/plain, not the JSON envelope.
+  A bad token wins over both: you get 401, not 422.
 
   Known bugs:
   - Reassigning to a different user keeps the old assignment row, so a task can
@@ -54,10 +69,6 @@ docs {
     the same task afterwards.
   - `assignee_id` is not checked against user-service: a UUID of a user that
     does not exist (e.g. all zeros) is accepted.
-
-  Known gap: no route authenticates the caller. Ids such as owner_id,
-  created_by, updated_by and assigned_by are taken from the request body as-is,
-  so any client can act as any user.
 }
 
 settings {
@@ -71,11 +82,13 @@ example {
   request: {
     url: http://localhost:8080/tasks/32d8ecbe-25f0-41f8-aa83-1f57b19bb4c3/assign
     method: post
+    headers: {
+      Authorization: Bearer eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJzdWIiOi...truncated
+    }
     mode: json
     body:json: {
       {
-        "assignee_id": "883138f3-29b5-460b-9f8d-a24ac18c854f",
-        "assigned_by": "6b8357cf-f3ce-4573-ac09-03d95afe5232"
+        "assignee_id": "883138f3-29b5-460b-9f8d-a24ac18c854f"
       }
     }
   }
@@ -118,11 +131,13 @@ example {
   request: {
     url: http://localhost:8080/tasks/abc/assign
     method: post
+    headers: {
+      Authorization: Bearer eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJzdWIiOi...truncated
+    }
     mode: json
     body:json: {
       {
-        "assignee_id": "883138f3-29b5-460b-9f8d-a24ac18c854f",
-        "assigned_by": "6b8357cf-f3ce-4573-ac09-03d95afe5232"
+        "assignee_id": "883138f3-29b5-460b-9f8d-a24ac18c854f"
       }
     }
   }
@@ -161,11 +176,13 @@ example {
   request: {
     url: http://localhost:8080/tasks/32d8ecbe-25f0-41f8-aa83-1f57b19bb4c3/assign
     method: post
+    headers: {
+      Authorization: Bearer eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJzdWIiOi...truncated
+    }
     mode: json
     body:json: {
       {
-        "assignee_id": "abc",
-        "assigned_by": "6b8357cf-f3ce-4573-ac09-03d95afe5232"
+        "assignee_id": "abc"
       }
     }
   }
@@ -204,11 +221,13 @@ example {
   request: {
     url: http://localhost:8080/tasks/00000000-0000-0000-0000-000000000000/assign
     method: post
+    headers: {
+      Authorization: Bearer eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJzdWIiOi...truncated
+    }
     mode: json
     body:json: {
       {
-        "assignee_id": "883138f3-29b5-460b-9f8d-a24ac18c854f",
-        "assigned_by": "6b8357cf-f3ce-4573-ac09-03d95afe5232"
+        "assignee_id": "883138f3-29b5-460b-9f8d-a24ac18c854f"
       }
     }
   }
@@ -241,16 +260,19 @@ example {
 }
 
 example {
-  name: Missing Assigned By
+  name: Missing Assignee
   description: 422 - field missing (text/plain, no envelope)
 
   request: {
     url: http://localhost:8080/tasks/32d8ecbe-25f0-41f8-aa83-1f57b19bb4c3/assign
     method: post
+    headers: {
+      Authorization: Bearer eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJzdWIiOi...truncated
+    }
     mode: json
     body:json: {
       {
-        "assignee_id": "883138f3-29b5-460b-9f8d-a24ac18c854f"
+        "note": "no assignee"
       }
     }
   }
@@ -269,7 +291,95 @@ example {
     body: {
       type: text
       content: '''
-        Failed to deserialize the JSON body into the target type: missing field `assigned_by` at line 3 column 1
+        Failed to deserialize the JSON body into the target type: missing field `assignee_id` at line 3 column 1
+      '''
+    }
+  }
+}
+
+example {
+  name: Not Owner
+  description: 403 - the caller is not the project owner (members who are not the owner are denied too)
+
+  request: {
+    url: http://localhost:8080/tasks/32d8ecbe-25f0-41f8-aa83-1f57b19bb4c3/assign
+    method: post
+    mode: json
+    headers: {
+      Authorization: Bearer eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJzdWIiOi...truncated
+    }
+    body:json: {
+      {
+        "assignee_id": "883138f3-29b5-460b-9f8d-a24ac18c854f"
+      }
+    }
+  }
+
+  response: {
+    headers: {
+      content-type: application/json
+      x-request-id: d41a8e07-6b92-4c35-9f70-a3e5b2c18d69
+    }
+
+    status: {
+      code: 403
+      text: Forbidden
+    }
+
+    body: {
+      type: json
+      content: '''
+        {
+          "data": null,
+          "error": {
+            "message": "permission denied",
+            "status": "PERMISSION_DENIED"
+          },
+          "requestId": "d41a8e07-6b92-4c35-9f70-a3e5b2c18d69"
+        }
+      '''
+    }
+  }
+}
+
+example {
+  name: No Token
+  description: 401 - no Authorization header (the same for a malformed, invalid or expired token)
+
+  request: {
+    url: http://localhost:8080/tasks/32d8ecbe-25f0-41f8-aa83-1f57b19bb4c3/assign
+    method: post
+    mode: json
+    body:json: {
+      {
+        "assignee_id": "883138f3-29b5-460b-9f8d-a24ac18c854f"
+      }
+    }
+  }
+
+  response: {
+    headers: {
+      content-type: application/json
+      x-request-id: 63f0c9b2-1d87-4e5a-b4a6-8c7e2d90a1f3
+      www-authenticate: Bearer
+    }
+
+    status: {
+      code: 401
+      text: Unauthorized
+    }
+
+    body: {
+      type: json
+      content: '''
+        {
+          "data": null,
+          "error": {
+            "message": "missing or invalid bearer token",
+            "status": "UNAUTHENTICATED"
+          },
+          "requestId": "63f0c9b2-1d87-4e5a-b4a6-8c7e2d90a1f3"
+        }
       '''
     }
   }

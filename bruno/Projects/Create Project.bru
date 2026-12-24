@@ -10,10 +10,13 @@ post {
   auth: none
 }
 
+headers {
+  Authorization: Bearer {{token}}
+}
+
 body:json {
   {
-    "name": "Sprint 1",
-    "owner_id": "{{userId}}"
+    "name": "Sprint 1"
   }
 }
 
@@ -41,22 +44,24 @@ tests {
 docs {
   `POST /projects` creates a project in task-service. Stores `projectId`.
 
-  Body (required): `name` (non-empty), `owner_id` (UUID). Uses `userId`.
-  Success: `data { id, name, owner_id }`. Each run creates a new project.
+  Needs `Authorization: Bearer {{token}}` (run Register or Login first). The
+  owner is the authenticated caller, taken from the token; the body has no
+  `owner_id`. A client that still sends `owner_id` is ignored.
+
+  Body (required): `name` (non-empty).
+  Success: `data { id, name, owner_id }`, where `owner_id` is the caller (`userId`).
+  Each run creates a new project. Any signed-in user may create one.
 
   Errors:
-  - 400 INVALID_ARGUMENT: `owner_id` is not a UUID, or `name` is empty.
-  - 422 (text/plain): a field is missing.
-  - 503 UNAVAILABLE: task-service unreachable.
+  - 401 UNAUTHENTICATED: missing, malformed, invalid or expired token (checked
+    first, before the body; `WWW-Authenticate: Bearer`).
+  - 400 INVALID_ARGUMENT: `name` is empty.
+  - 422 (text/plain): `name` is missing.
+  - 503 UNAVAILABLE: task-service or (for token checks) user-service unreachable.
 
   422 (missing/mistyped JSON field) and 415 (no `content-type: application/json`)
   come from the gateway's JSON extractor as text/plain, not the JSON envelope.
-
-  Known gap: no route authenticates the caller. Ids such as owner_id,
-  created_by, updated_by and assigned_by are taken from the request body as-is,
-  so any client can act as any user.
-  `owner_id` is not checked against user-service either: a UUID of a user that
-  does not exist (e.g. all zeros) is accepted.
+  A bad token wins over both: you get 401, not 422.
 }
 
 settings {
@@ -65,16 +70,18 @@ settings {
 
 example {
   name: Success
-  description: Creates a project owned by the given user
+  description: Creates a project owned by the authenticated caller
 
   request: {
     url: http://localhost:8080/projects
     method: post
+    headers: {
+      Authorization: Bearer eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJzdWIiOi...truncated
+    }
     mode: json
     body:json: {
       {
-        "name": "Sprint 1",
-        "owner_id": "6b8357cf-f3ce-4573-ac09-03d95afe5232"
+        "name": "Sprint 1"
       }
     }
   }
@@ -108,60 +115,19 @@ example {
 }
 
 example {
-  name: Invalid Owner Id
-  description: 400 - owner_id is not a UUID
-
-  request: {
-    url: http://localhost:8080/projects
-    method: post
-    mode: json
-    body:json: {
-      {
-        "name": "Sprint 1",
-        "owner_id": "abc"
-      }
-    }
-  }
-
-  response: {
-    headers: {
-      content-type: application/json
-      x-request-id: 14f4d33e-1344-478d-b7ac-b358a47b73d0
-    }
-
-    status: {
-      code: 400
-      text: Bad Request
-    }
-
-    body: {
-      type: json
-      content: '''
-        {
-          "data": null,
-          "error": {
-            "message": "invalid argument: invalid owner_id",
-            "status": "INVALID_ARGUMENT"
-          },
-          "requestId": "14f4d33e-1344-478d-b7ac-b358a47b73d0"
-        }
-      '''
-    }
-  }
-}
-
-example {
   name: Empty Name
   description: 400 - name is empty
 
   request: {
     url: http://localhost:8080/projects
     method: post
+    headers: {
+      Authorization: Bearer eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJzdWIiOi...truncated
+    }
     mode: json
     body:json: {
       {
-        "name": "",
-        "owner_id": "6b8357cf-f3ce-4573-ac09-03d95afe5232"
+        "name": ""
       }
     }
   }
@@ -194,16 +160,19 @@ example {
 }
 
 example {
-  name: Missing Owner
+  name: Missing Name
   description: 422 - field missing (text/plain, no envelope)
 
   request: {
     url: http://localhost:8080/projects
     method: post
+    headers: {
+      Authorization: Bearer eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJzdWIiOi...truncated
+    }
     mode: json
     body:json: {
       {
-        "name": "Sprint 1"
+        "title": "Sprint 1"
       }
     }
   }
@@ -222,7 +191,50 @@ example {
     body: {
       type: text
       content: '''
-        Failed to deserialize the JSON body into the target type: missing field `owner_id` at line 3 column 1
+        Failed to deserialize the JSON body into the target type: missing field `name` at line 3 column 1
+      '''
+    }
+  }
+}
+
+example {
+  name: No Token
+  description: 401 - no Authorization header (the same for a malformed, invalid or expired token)
+
+  request: {
+    url: http://localhost:8080/projects
+    method: post
+    mode: json
+    body:json: {
+      {
+        "name": "Sprint 1"
+      }
+    }
+  }
+
+  response: {
+    headers: {
+      content-type: application/json
+      x-request-id: 0b1e2a5c-7f3d-4c68-9a41-5d2e8b6f1a30
+      www-authenticate: Bearer
+    }
+
+    status: {
+      code: 401
+      text: Unauthorized
+    }
+
+    body: {
+      type: json
+      content: '''
+        {
+          "data": null,
+          "error": {
+            "message": "missing or invalid bearer token",
+            "status": "UNAUTHENTICATED"
+          },
+          "requestId": "0b1e2a5c-7f3d-4c68-9a41-5d2e8b6f1a30"
+        }
       '''
     }
   }

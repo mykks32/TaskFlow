@@ -10,12 +10,15 @@ patch {
   auth: none
 }
 
+headers {
+  Authorization: Bearer {{token}}
+}
+
 body:json {
   {
     "title": "Write the spec (v2)",
     "description": "Reviewed draft",
-    "status": "in_progress",
-    "updated_by": "{{userId}}"
+    "status": "in_progress"
   }
 }
 
@@ -42,7 +45,13 @@ docs {
   `PATCH /tasks/:id` replaces a task's title, description and status. Publishes
   a `TaskUpdated` event.
 
-  Body: `title`, `status`, `updated_by` are required. `status` must be one of
+  Needs `Authorization: Bearer {{token}}` (run Register or Login first). The
+  caller's identity comes from the token; any `updated_by` still sent in the body is ignored.
+
+  Authorization: the caller must be a member of the task's project, else 403.
+  The updater recorded on the `TaskUpdated` event is the caller.
+
+  Body: `title` and `status` are required. `status` must be one of
   `todo`, `in_progress`, `done`.
 
   Despite the PATCH verb this is a full update: an omitted `description` is
@@ -51,20 +60,20 @@ docs {
   Task rejects it).
 
   Errors:
-  - 400 INVALID_ARGUMENT: task id or `updated_by` is not a UUID, or invalid status.
+  - 401 UNAUTHENTICATED: missing, malformed, invalid or expired token (checked
+    first, before the body and the ids; `WWW-Authenticate: Bearer`).
+  - 403 PERMISSION_DENIED: the caller is not a member of the task's project.
+  - 400 INVALID_ARGUMENT: task id is not a UUID, or invalid status.
   - 404 NOT_FOUND: no task with that id.
   - 422 (text/plain): a required field is missing.
-  - 503 UNAVAILABLE: task-service unreachable.
+  - 503 UNAVAILABLE: task-service or (for token checks) user-service unreachable.
 
   422 (missing/mistyped JSON field) and 415 (no `content-type: application/json`)
   come from the gateway's JSON extractor as text/plain, not the JSON envelope.
+  A bad token wins over both: you get 401, not 422.
 
   Known bug: `assignee_id` comes back "" from Update Task and List Tasks even
   after the task was assigned; only the Assign Task response shows it.
-
-  Known gap: no route authenticates the caller. Ids such as owner_id,
-  created_by, updated_by and assigned_by are taken from the request body as-is,
-  so any client can act as any user.
 }
 
 settings {
@@ -78,13 +87,15 @@ example {
   request: {
     url: http://localhost:8080/tasks/32d8ecbe-25f0-41f8-aa83-1f57b19bb4c3
     method: patch
+    headers: {
+      Authorization: Bearer eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJzdWIiOi...truncated
+    }
     mode: json
     body:json: {
       {
         "title": "Write the spec (v2)",
         "description": "Reviewed draft",
-        "status": "in_progress",
-        "updated_by": "6b8357cf-f3ce-4573-ac09-03d95afe5232"
+        "status": "in_progress"
       }
     }
   }
@@ -127,12 +138,14 @@ example {
   request: {
     url: http://localhost:8080/tasks/32d8ecbe-25f0-41f8-aa83-1f57b19bb4c3
     method: patch
+    headers: {
+      Authorization: Bearer eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJzdWIiOi...truncated
+    }
     mode: json
     body:json: {
       {
         "title": "Write the spec (v2)",
-        "status": "nope",
-        "updated_by": "6b8357cf-f3ce-4573-ac09-03d95afe5232"
+        "status": "nope"
       }
     }
   }
@@ -171,12 +184,14 @@ example {
   request: {
     url: http://localhost:8080/tasks/abc
     method: patch
+    headers: {
+      Authorization: Bearer eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJzdWIiOi...truncated
+    }
     mode: json
     body:json: {
       {
         "title": "Write the spec (v2)",
-        "status": "done",
-        "updated_by": "6b8357cf-f3ce-4573-ac09-03d95afe5232"
+        "status": "done"
       }
     }
   }
@@ -215,12 +230,14 @@ example {
   request: {
     url: http://localhost:8080/tasks/00000000-0000-0000-0000-000000000000
     method: patch
+    headers: {
+      Authorization: Bearer eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJzdWIiOi...truncated
+    }
     mode: json
     body:json: {
       {
         "title": "Write the spec (v2)",
-        "status": "done",
-        "updated_by": "6b8357cf-f3ce-4573-ac09-03d95afe5232"
+        "status": "done"
       }
     }
   }
@@ -259,11 +276,13 @@ example {
   request: {
     url: http://localhost:8080/tasks/32d8ecbe-25f0-41f8-aa83-1f57b19bb4c3
     method: patch
+    headers: {
+      Authorization: Bearer eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJzdWIiOi...truncated
+    }
     mode: json
     body:json: {
       {
-        "title": "Write the spec (v2)",
-        "updated_by": "6b8357cf-f3ce-4573-ac09-03d95afe5232"
+        "title": "Write the spec (v2)"
       }
     }
   }
@@ -282,7 +301,99 @@ example {
     body: {
       type: text
       content: '''
-        Failed to deserialize the JSON body into the target type: missing field `status` at line 4 column 1
+        Failed to deserialize the JSON body into the target type: missing field `status` at line 3 column 1
+      '''
+    }
+  }
+}
+
+example {
+  name: Not a Member
+  description: 403 - the caller is not in the task's project
+
+  request: {
+    url: http://localhost:8080/tasks/32d8ecbe-25f0-41f8-aa83-1f57b19bb4c3
+    method: patch
+    mode: json
+    headers: {
+      Authorization: Bearer eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJzdWIiOi...truncated
+    }
+    body:json: {
+      {
+        "title": "Write the spec (v2)",
+        "description": "Reviewed draft",
+        "status": "in_progress"
+      }
+    }
+  }
+
+  response: {
+    headers: {
+      content-type: application/json
+      x-request-id: 9e3f51b8-2c74-4a0d-a6e9-1b8d5c7f3e02
+    }
+
+    status: {
+      code: 403
+      text: Forbidden
+    }
+
+    body: {
+      type: json
+      content: '''
+        {
+          "data": null,
+          "error": {
+            "message": "permission denied",
+            "status": "PERMISSION_DENIED"
+          },
+          "requestId": "9e3f51b8-2c74-4a0d-a6e9-1b8d5c7f3e02"
+        }
+      '''
+    }
+  }
+}
+
+example {
+  name: No Token
+  description: 401 - no Authorization header (the same for a malformed, invalid or expired token)
+
+  request: {
+    url: http://localhost:8080/tasks/32d8ecbe-25f0-41f8-aa83-1f57b19bb4c3
+    method: patch
+    mode: json
+    body:json: {
+      {
+        "title": "Write the spec (v2)",
+        "description": "Reviewed draft",
+        "status": "in_progress"
+      }
+    }
+  }
+
+  response: {
+    headers: {
+      content-type: application/json
+      x-request-id: 17b6d0a4-e95c-4f28-83a1-d4c20f8b6e75
+      www-authenticate: Bearer
+    }
+
+    status: {
+      code: 401
+      text: Unauthorized
+    }
+
+    body: {
+      type: json
+      content: '''
+        {
+          "data": null,
+          "error": {
+            "message": "missing or invalid bearer token",
+            "status": "UNAUTHENTICATED"
+          },
+          "requestId": "17b6d0a4-e95c-4f28-83a1-d4c20f8b6e75"
+        }
       '''
     }
   }

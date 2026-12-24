@@ -10,6 +10,10 @@ get {
   auth: none
 }
 
+headers {
+  Authorization: Bearer {{token}}
+}
+
 params:query {
   first: 2
 }
@@ -55,16 +59,23 @@ docs {
   `GET /projects/:project_id/tasks` returns one page of a project's tasks,
   oldest first. Stores `meta.endCursor` as `afterCursor` for the next request.
 
+  Needs `Authorization: Bearer {{token}}` (run Register or Login first). The
+  caller must be a member of the project (its owner, or assigned to one of its
+  tasks), else 403.
+
   Query: `first` (page size; absent or 0 means 20, max 100), `after` (a cursor
   from a previous `meta.endCursor`).
 
   Errors:
+  - 401 UNAUTHENTICATED: missing, malformed, invalid or expired token (checked
+    first, before the body and the ids; `WWW-Authenticate: Bearer`).
+  - 403 PERMISSION_DENIED: the caller is not a member of the project, or the
+    project does not exist (the two look the same).
   - 400 INVALID_ARGUMENT (JSON): project id is not a UUID, or `after` is not a
     valid cursor.
   - 400 (text/plain, no envelope): `first` is not a non-negative integer.
-  - 503 UNAVAILABLE: task-service unreachable.
-  An unknown (well-formed) project id returns 200 with an empty page, while
-  Create Task on the same id returns 400 "project does not exist".
+  - 503 UNAVAILABLE: task-service or (for token checks) user-service unreachable.
+  An unknown (well-formed) project id returns 403, same as a project you are not in.
 
   Envelope: `{ data: [...], meta, links, requestId }`. Unlike the other routes
   there is no `error` key on success. `meta { hasNextPage, hasPreviousPage,
@@ -79,8 +90,6 @@ docs {
 
   Known bug: `assignee_id` comes back "" from Update Task and List Tasks even
   after the task was assigned; only the Assign Task response shows it.
-
-  Known gap: no route authenticates the caller. Anyone who knows a project id can list its tasks.
 }
 
 settings {
@@ -94,6 +103,9 @@ example {
   request: {
     url: http://localhost:8080/projects/eb5c50b9-6c33-4bec-b458-1e545989e9ea/tasks?first=2
     method: get
+    headers: {
+      Authorization: Bearer eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJzdWIiOi...truncated
+    }
     mode: none
   }
 
@@ -150,11 +162,14 @@ example {
 
 example {
   name: Unknown Project
-  description: 200 - a well-formed id with no tasks gives an empty page
+  description: 403 - an unknown project id looks the same as a project you are not in
 
   request: {
     url: http://localhost:8080/projects/00000000-0000-0000-0000-000000000000/tasks
     method: get
+    headers: {
+      Authorization: Bearer eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJzdWIiOi...truncated
+    }
     mode: none
   }
 
@@ -165,25 +180,18 @@ example {
     }
 
     status: {
-      code: 200
-      text: OK
+      code: 403
+      text: Forbidden
     }
 
     body: {
       type: json
       content: '''
         {
-          "data": [],
-          "links": {
-            "next": null,
-            "previous": null,
-            "self": "/projects/00000000-0000-0000-0000-000000000000/tasks"
-          },
-          "meta": {
-            "endCursor": null,
-            "hasNextPage": false,
-            "hasPreviousPage": false,
-            "startCursor": null
+          "data": null,
+          "error": {
+            "message": "permission denied",
+            "status": "PERMISSION_DENIED"
           },
           "requestId": "393556e0-d850-438b-ae7b-998678e95bcf"
         }
@@ -199,6 +207,9 @@ example {
   request: {
     url: http://localhost:8080/projects/abc/tasks
     method: get
+    headers: {
+      Authorization: Bearer eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJzdWIiOi...truncated
+    }
     mode: none
   }
 
@@ -236,6 +247,9 @@ example {
   request: {
     url: http://localhost:8080/projects/4205e625-197f-4876-87b5-8115ba519160/tasks?first=-1
     method: get
+    headers: {
+      Authorization: Bearer eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJzdWIiOi...truncated
+    }
     mode: none
   }
 
@@ -254,6 +268,84 @@ example {
       type: text
       content: '''
         Failed to deserialize query string: invalid digit found in string
+      '''
+    }
+  }
+}
+
+example {
+  name: Not a Member
+  description: 403 - the caller neither owns the project nor has a task in it
+
+  request: {
+    url: http://localhost:8080/projects/4205e625-197f-4876-87b5-8115ba519160/tasks?first=2
+    method: get
+    mode: none
+    headers: {
+      Authorization: Bearer eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJzdWIiOi...truncated
+    }
+  }
+
+  response: {
+    headers: {
+      content-type: application/json
+      x-request-id: a8c5e213-70fb-4d96-b3e4-5f1a9d2c6b07
+    }
+
+    status: {
+      code: 403
+      text: Forbidden
+    }
+
+    body: {
+      type: json
+      content: '''
+        {
+          "data": null,
+          "error": {
+            "message": "permission denied",
+            "status": "PERMISSION_DENIED"
+          },
+          "requestId": "a8c5e213-70fb-4d96-b3e4-5f1a9d2c6b07"
+        }
+      '''
+    }
+  }
+}
+
+example {
+  name: No Token
+  description: 401 - no Authorization header (the same for a malformed, invalid or expired token)
+
+  request: {
+    url: http://localhost:8080/projects/4205e625-197f-4876-87b5-8115ba519160/tasks?first=2
+    method: get
+    mode: none
+  }
+
+  response: {
+    headers: {
+      content-type: application/json
+      x-request-id: 4f92b7d0-c3a8-4165-9e2b-0d6a8f31c5e9
+      www-authenticate: Bearer
+    }
+
+    status: {
+      code: 401
+      text: Unauthorized
+    }
+
+    body: {
+      type: json
+      content: '''
+        {
+          "data": null,
+          "error": {
+            "message": "missing or invalid bearer token",
+            "status": "UNAUTHENTICATED"
+          },
+          "requestId": "4f92b7d0-c3a8-4165-9e2b-0d6a8f31c5e9"
+        }
       '''
     }
   }

@@ -52,6 +52,32 @@ cd bruno && npx --yes @usebruno/cli@4.4.0 run --env local
 In the app: **Open Collection** → this `bruno/` folder → pick the **local**
 environment → run the collection, or run requests top to bottom.
 
+## Authentication
+
+Only `/health`, `/metrics`, `/auth/register`, `/auth/login` and `/auth/verify`
+are public. Every other REST request (Get User, Create Project, Create Task,
+List Tasks, List Tasks - Next Page, Update Task, Assign Task) sends
+`Authorization: Bearer {{token}}`, so run **Register** or **Login** first: they
+set `token` and `userId`. The caller's identity comes from the token. The old
+body fields `owner_id`, `created_by`, `updated_by` and `assigned_by` are gone
+(ignored if still sent); `assignee_id` stays in the Assign Task body.
+
+- **401 `UNAUTHENTICATED`** (with `WWW-Authenticate: Bearer`): the token is
+  missing, malformed, invalid or expired. Checked before the body, so a bad
+  token gives 401 even when the body would give 422. Fix: log in again.
+- **403 `PERMISSION_DENIED`**: the token is fine but you may not do this.
+  Rules: anyone can create a project; creating, listing or updating tasks needs
+  membership (project owner, or assigned to a task in it); assigning needs the
+  project owner; `GET /users/:id` is open to any signed-in user. An unknown
+  project is 403 too (existence does not leak); an unknown task is 404.
+- **503 `UNAVAILABLE`**: user-service (token check) or task-service is down.
+
+Manual walkthrough order for one user: **Register → Create Project → Connect →
+Create Task → Assign Task**. It works because you own the project; Assign Task
+assigns `{{userId}}`, yourself, which is allowed for the owner. Trying a 403
+needs a second user (Register again with another email, keep the first project
+id, and call Create Task or Assign Task with the new token).
+
 Requests share values through runtime variables set in their scripts, so run
 them in order: **Register → Login → Verify Token → Create Project → Create Task
 → List Tasks → List Tasks - Next Page → Update Task → Assign Task → Get User**
@@ -116,12 +142,12 @@ request's Docs tab are illustrative, not copied from a run.
 | POST | `/auth/register` | `{ email, name, password }` | `{ token, user { id, email, name } }` |
 | POST | `/auth/login` | `{ email, password }` | `{ token, user }` |
 | POST | `/auth/verify` | `{ token }` | `{ valid, user_id }` (invalid token: 200, `valid: false`) |
-| GET | `/users/:id` | — | `{ id, email, name }` |
-| POST | `/projects` | `{ name, owner_id }` | `{ id, name, owner_id }` |
-| POST | `/projects/:project_id/tasks` | `{ title, description?, created_by }` | task |
-| GET | `/projects/:project_id/tasks?first=&after=` | — | `[task]` + `meta`, `links` |
-| PATCH | `/tasks/:id` | `{ title, description?, status, updated_by }` | task |
-| POST | `/tasks/:id/assign` | `{ assignee_id, assigned_by }` | task |
+| GET | `/users/:id` (Bearer) | — | `{ id, email, name }` |
+| POST | `/projects` (Bearer) | `{ name }` | `{ id, name, owner_id }` |
+| POST | `/projects/:project_id/tasks` (Bearer, member) | `{ title, description? }` | task |
+| GET | `/projects/:project_id/tasks?first=&after=` (Bearer, member) | — | `[task]` + `meta`, `links` |
+| PATCH | `/tasks/:id` (Bearer, member) | `{ title, description?, status }` | task |
+| POST | `/tasks/:id/assign` (Bearer, project owner) | `{ assignee_id }` | task |
 | GET | `{{realtimeUrl}}/health` (realtime-service) | — | plain text `ok` |
 | WS | `{{realtimeUrl}}/ws?project_id=<uuid>` (realtime-service, Bearer token) | none (push-only) | presence, task_event and notification_event JSON frames (manual, see Realtime) |
 
@@ -131,7 +157,8 @@ A task is `{ id, project_id, title, description, status, assignee_id }`;
 Envelope: single-resource routes return `{ data, error, requestId }`, with
 `error { status, message }` and `data: null` on failure. The list route returns
 `{ data, meta, links, requestId }` (no `error` key). Errors from the gRPC
-backends map to 400 `INVALID_ARGUMENT`, 401 `UNAUTHENTICATED`, 404 `NOT_FOUND`,
+backends map to 400 `INVALID_ARGUMENT`, 401 `UNAUTHENTICATED`, 403
+`PERMISSION_DENIED`, 404 `NOT_FOUND`,
 409 `ALREADY_EXISTS`, 503 `UNAVAILABLE`. A missing or mistyped JSON field gives
 422 and a missing `content-type: application/json` gives 415; both are plain
 text, not the envelope.
@@ -141,22 +168,24 @@ and overwrites the existing one.
 
 ## Saved examples
 
-Open a request and use the **Examples** dropdown. All bodies come from a real
-run against `make stack`; ids are from a local database and tokens are
-truncated.
+Open a request and use the **Examples** dropdown. Bodies come from runs against
+`make stack`; ids are from a local database and tokens are truncated. The 401
+and 403 examples (and the Missing Name, Missing Title and Missing Assignee 422s)
+were written from the gateway code after the authentication change, and are
+illustrative until re-captured from a run.
 
 | Request | Examples |
 |---------|----------|
 | Register | Success 200 · Duplicate Email 409 · Empty Fields 400 · Missing Password 422 |
 | Login | Success 200 · Wrong Password 401 · Missing Password 422 |
 | Verify Token | Valid 200 · Invalid 200 (`valid: false`) · Missing Token 422 |
-| Get User | Found 200 · Invalid Id 400 · Not Found 404 |
-| Create Project | Success 200 · Invalid Owner Id 400 · Empty Name 400 · Missing Owner 422 |
-| Create Task | Success 200 · Invalid Project Id 400 · Unknown Project 400 · Empty Title 400 · Invalid Created By 400 · Missing Created By 422 |
-| List Tasks | Page 1 200 · Unknown Project 200 (empty) · Invalid Project Id 400 · Invalid First 400 |
-| List Tasks - Next Page | Last Page 200 · Invalid Cursor 400 |
-| Update Task | Success 200 · Invalid Status 400 · Invalid Task Id 400 · Not Found 404 · Missing Status 422 |
-| Assign Task | Success 200 · Invalid Task Id 400 · Invalid Assignee 400 · Not Found 404 · Missing Assigned By 422 |
+| Get User | Found 200 · Invalid Id 400 · Not Found 404 · No Token 401 |
+| Create Project | Success 200 · Empty Name 400 · Missing Name 422 · No Token 401 |
+| Create Task | Success 200 · Invalid Project Id 400 · Unknown Project 403 · Empty Title 400 · Missing Title 422 · Not a Member 403 · No Token 401 |
+| List Tasks | Page 1 200 · Unknown Project 403 · Invalid Project Id 400 · Invalid First 400 · Not a Member 403 · No Token 401 |
+| List Tasks - Next Page | Last Page 200 · Invalid Cursor 400 · Not a Member 403 · No Token 401 |
+| Update Task | Success 200 · Invalid Status 400 · Invalid Task Id 400 · Not Found 404 · Missing Status 422 · Not a Member 403 · No Token 401 |
+| Assign Task | Success 200 · Invalid Task Id 400 · Invalid Assignee 400 · Not Found 404 · Missing Assignee 422 · Not Owner 403 · No Token 401 |
 
 ## Known API bugs
 
@@ -165,9 +194,8 @@ each request's **Docs** tab.
 
 - Realtime presence is never refreshed after
   `PRESENCE_TTL_SECS`, and a slow client silently misses messages (more than 128 behind).
-- No route authenticates the caller. User ids (`owner_id`, `created_by`,
-  `updated_by`, `assigned_by`) come from the request body, so any client can
-  act as any user, and project access is not checked.
+- `assignee_id` is not checked against user-service, and project membership
+  means "ever assigned" with no revocation.
 - `assignee_id` comes back "" from Update Task and List Tasks after the task
   was assigned; only the Assign Task response shows it.
 - Reassigning a task to a different user keeps the old assignment row.

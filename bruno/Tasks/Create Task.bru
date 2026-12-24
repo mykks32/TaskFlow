@@ -10,11 +10,14 @@ post {
   auth: none
 }
 
+headers {
+  Authorization: Bearer {{token}}
+}
+
 body:json {
   {
     "title": "Write the spec",
-    "description": "First draft",
-    "created_by": "{{userId}}"
+    "description": "First draft"
   }
 }
 
@@ -49,23 +52,28 @@ docs {
   `POST /projects/:project_id/tasks` creates a task (status `todo`) in a project.
   Stores `taskId`. Publishes a `TaskCreated` event.
 
-  Body: `title` (required, non-empty), `created_by` (required, UUID),
-  `description` (optional, defaults to "").
+  Needs `Authorization: Bearer {{token}}` (run Register or Login first). The
+  caller's identity comes from the token; any `created_by` still sent in the body is ignored.
+
+  Authorization: the caller must be a member of the project (its owner, or
+  assigned to one of its tasks), else 403. The creator recorded on the
+  `TaskCreated` event is the caller.
+
+  Body: `title` (required, non-empty), `description` (optional, defaults to "").
   Success: `data { id, project_id, title, description, status, assignee_id }`.
 
   Errors:
-  - 400 INVALID_ARGUMENT: project id, or `created_by`, is not a UUID; title empty;
-    "project does not exist" for an unknown project (400, not 404).
-  - 422 (text/plain): a required field is missing.
-  - 503 UNAVAILABLE: task-service unreachable.
+  - 401 UNAUTHENTICATED: missing, malformed, invalid or expired token (checked
+    first, before the body and the ids; `WWW-Authenticate: Bearer`).
+  - 403 PERMISSION_DENIED: the caller is not a member of the project. An unknown
+    project gives the same 403 (so existence does not leak).
+  - 400 INVALID_ARGUMENT: project id is not a UUID; title empty.
+  - 422 (text/plain): `title` is missing.
+  - 503 UNAVAILABLE: task-service or (for token checks) user-service unreachable.
 
   422 (missing/mistyped JSON field) and 415 (no `content-type: application/json`)
   come from the gateway's JSON extractor as text/plain, not the JSON envelope.
-
-  Known gap: no route authenticates the caller. Ids such as owner_id,
-  created_by, updated_by and assigned_by are taken from the request body as-is,
-  so any client can act as any user.
-  Any `created_by` can add tasks to any project; project access is not checked.
+  A bad token wins over both: you get 401, not 422.
 }
 
 settings {
@@ -79,12 +87,14 @@ example {
   request: {
     url: http://localhost:8080/projects/4205e625-197f-4876-87b5-8115ba519160/tasks
     method: post
+    headers: {
+      Authorization: Bearer eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJzdWIiOi...truncated
+    }
     mode: json
     body:json: {
       {
         "title": "Write the spec",
-        "description": "First draft",
-        "created_by": "6b8357cf-f3ce-4573-ac09-03d95afe5232"
+        "description": "First draft"
       }
     }
   }
@@ -127,11 +137,13 @@ example {
   request: {
     url: http://localhost:8080/projects/abc/tasks
     method: post
+    headers: {
+      Authorization: Bearer eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJzdWIiOi...truncated
+    }
     mode: json
     body:json: {
       {
-        "title": "Write the spec",
-        "created_by": "6b8357cf-f3ce-4573-ac09-03d95afe5232"
+        "title": "Write the spec"
       }
     }
   }
@@ -165,16 +177,18 @@ example {
 
 example {
   name: Unknown Project
-  description: 400 - project does not exist (not 404)
+  description: 403 - no such project looks the same as a project you are not in
 
   request: {
     url: http://localhost:8080/projects/00000000-0000-0000-0000-000000000000/tasks
     method: post
+    headers: {
+      Authorization: Bearer eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJzdWIiOi...truncated
+    }
     mode: json
     body:json: {
       {
-        "title": "Write the spec",
-        "created_by": "6b8357cf-f3ce-4573-ac09-03d95afe5232"
+        "title": "Write the spec"
       }
     }
   }
@@ -186,8 +200,8 @@ example {
     }
 
     status: {
-      code: 400
-      text: Bad Request
+      code: 403
+      text: Forbidden
     }
 
     body: {
@@ -196,8 +210,8 @@ example {
         {
           "data": null,
           "error": {
-            "message": "invalid argument: project does not exist",
-            "status": "INVALID_ARGUMENT"
+            "message": "permission denied",
+            "status": "PERMISSION_DENIED"
           },
           "requestId": "df190fee-c564-437e-952b-06bca98086d9"
         }
@@ -213,11 +227,13 @@ example {
   request: {
     url: http://localhost:8080/projects/4205e625-197f-4876-87b5-8115ba519160/tasks
     method: post
+    headers: {
+      Authorization: Bearer eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJzdWIiOi...truncated
+    }
     mode: json
     body:json: {
       {
-        "title": "",
-        "created_by": "6b8357cf-f3ce-4573-ac09-03d95afe5232"
+        "title": ""
       }
     }
   }
@@ -250,59 +266,19 @@ example {
 }
 
 example {
-  name: Invalid Created By
-  description: 400 - created_by is not a UUID
-
-  request: {
-    url: http://localhost:8080/projects/4205e625-197f-4876-87b5-8115ba519160/tasks
-    method: post
-    mode: json
-    body:json: {
-      {
-        "title": "Write the spec",
-        "created_by": "abc"
-      }
-    }
-  }
-
-  response: {
-    headers: {
-      content-type: application/json
-      x-request-id: b211aa8b-1e50-46b1-a756-cfa6c9b216d5
-    }
-
-    status: {
-      code: 400
-      text: Bad Request
-    }
-
-    body: {
-      type: json
-      content: '''
-        {
-          "data": null,
-          "error": {
-            "message": "invalid argument: invalid created_by",
-            "status": "INVALID_ARGUMENT"
-          },
-          "requestId": "b211aa8b-1e50-46b1-a756-cfa6c9b216d5"
-        }
-      '''
-    }
-  }
-}
-
-example {
-  name: Missing Created By
+  name: Missing Title
   description: 422 - field missing (text/plain, no envelope)
 
   request: {
     url: http://localhost:8080/projects/4205e625-197f-4876-87b5-8115ba519160/tasks
     method: post
+    headers: {
+      Authorization: Bearer eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJzdWIiOi...truncated
+    }
     mode: json
     body:json: {
       {
-        "title": "Write the spec"
+        "description": "First draft"
       }
     }
   }
@@ -321,7 +297,95 @@ example {
     body: {
       type: text
       content: '''
-        Failed to deserialize the JSON body into the target type: missing field `created_by` at line 3 column 1
+        Failed to deserialize the JSON body into the target type: missing field `title` at line 3 column 1
+      '''
+    }
+  }
+}
+
+example {
+  name: Not a Member
+  description: 403 - the caller neither owns the project nor has a task in it
+
+  request: {
+    url: http://localhost:8080/projects/4205e625-197f-4876-87b5-8115ba519160/tasks
+    method: post
+    mode: json
+    headers: {
+      Authorization: Bearer eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJzdWIiOi...truncated
+    }
+    body:json: {
+      {
+        "title": "Write the spec"
+      }
+    }
+  }
+
+  response: {
+    headers: {
+      content-type: application/json
+      x-request-id: 5a7c19d2-83e4-4f0b-b6a1-2c9d0e4f7a18
+    }
+
+    status: {
+      code: 403
+      text: Forbidden
+    }
+
+    body: {
+      type: json
+      content: '''
+        {
+          "data": null,
+          "error": {
+            "message": "permission denied",
+            "status": "PERMISSION_DENIED"
+          },
+          "requestId": "5a7c19d2-83e4-4f0b-b6a1-2c9d0e4f7a18"
+        }
+      '''
+    }
+  }
+}
+
+example {
+  name: No Token
+  description: 401 - no Authorization header (the same for a malformed, invalid or expired token)
+
+  request: {
+    url: http://localhost:8080/projects/4205e625-197f-4876-87b5-8115ba519160/tasks
+    method: post
+    mode: json
+    body:json: {
+      {
+        "title": "Write the spec"
+      }
+    }
+  }
+
+  response: {
+    headers: {
+      content-type: application/json
+      x-request-id: c2d84f61-0a9b-47e3-8d15-6e3b7a90f2c4
+      www-authenticate: Bearer
+    }
+
+    status: {
+      code: 401
+      text: Unauthorized
+    }
+
+    body: {
+      type: json
+      content: '''
+        {
+          "data": null,
+          "error": {
+            "message": "missing or invalid bearer token",
+            "status": "UNAUTHENTICATED"
+          },
+          "requestId": "c2d84f61-0a9b-47e3-8d15-6e3b7a90f2c4"
+        }
       '''
     }
   }

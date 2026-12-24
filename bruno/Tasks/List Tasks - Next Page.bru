@@ -10,6 +10,10 @@ get {
   auth: none
 }
 
+headers {
+  Authorization: Bearer {{token}}
+}
+
 params:query {
   first: 2
   after: {{afterCursor}}
@@ -43,6 +47,9 @@ tests {
 }
 
 docs {
+  Needs `Authorization: Bearer {{token}}` and project membership, exactly like
+  List Tasks (401 without a valid token, 403 for a non-member).
+
   Same route as List Tasks, with `after={{afterCursor}}` (the `meta.endCursor`
   saved by List Tasks). Returns the next page; on the last page
   `meta.hasNextPage` is false and `links.next` is null. In a fresh collection run
@@ -78,6 +85,9 @@ example {
   request: {
     url: http://localhost:8080/projects/eb5c50b9-6c33-4bec-b458-1e545989e9ea/tasks?first=2&after=MjAyNi0xMi0yNFQxNTowMDoxNi4yMzM5ODIrMDA6MDB8M2M3YjZhYjctZmUwZC00Njg4LWIwM2UtNDEwY2UyZGEzOGZh
     method: get
+    headers: {
+      Authorization: Bearer eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJzdWIiOi...truncated
+    }
     mode: none
   }
 
@@ -131,6 +141,9 @@ example {
   request: {
     url: http://localhost:8080/projects/4205e625-197f-4876-87b5-8115ba519160/tasks?first=2&after=garbage
     method: get
+    headers: {
+      Authorization: Bearer eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJzdWIiOi...truncated
+    }
     mode: none
   }
 
@@ -155,6 +168,84 @@ example {
             "status": "INVALID_ARGUMENT"
           },
           "requestId": "0457bbb0-e5b9-4b96-bf01-fd5149111658"
+        }
+      '''
+    }
+  }
+}
+
+example {
+  name: Not a Member
+  description: 403 - the caller neither owns the project nor has a task in it
+
+  request: {
+    url: http://localhost:8080/projects/4205e625-197f-4876-87b5-8115ba519160/tasks?first=2&after=MjAyNi0xMi0yNFQxNTowMDoxNi4yMzM5ODIrMDA6MDB8M2M3YjZhYjctZmUwZC00Njg4LWIwM2UtNDEwY2UyZGEzOGZh
+    method: get
+    mode: none
+    headers: {
+      Authorization: Bearer eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJzdWIiOi...truncated
+    }
+  }
+
+  response: {
+    headers: {
+      content-type: application/json
+      x-request-id: e07d3a59-b1c6-4f82-8a14-9c5b2e6d0f73
+    }
+
+    status: {
+      code: 403
+      text: Forbidden
+    }
+
+    body: {
+      type: json
+      content: '''
+        {
+          "data": null,
+          "error": {
+            "message": "permission denied",
+            "status": "PERMISSION_DENIED"
+          },
+          "requestId": "e07d3a59-b1c6-4f82-8a14-9c5b2e6d0f73"
+        }
+      '''
+    }
+  }
+}
+
+example {
+  name: No Token
+  description: 401 - no Authorization header (the same for a malformed, invalid or expired token)
+
+  request: {
+    url: http://localhost:8080/projects/4205e625-197f-4876-87b5-8115ba519160/tasks?first=2&after=MjAyNi0xMi0yNFQxNTowMDoxNi4yMzM5ODIrMDA6MDB8M2M3YjZhYjctZmUwZC00Njg4LWIwM2UtNDEwY2UyZGEzOGZh
+    method: get
+    mode: none
+  }
+
+  response: {
+    headers: {
+      content-type: application/json
+      x-request-id: 2b9e6c14-f5a0-4d37-a8c2-7e1d9b03f6a5
+      www-authenticate: Bearer
+    }
+
+    status: {
+      code: 401
+      text: Unauthorized
+    }
+
+    body: {
+      type: json
+      content: '''
+        {
+          "data": null,
+          "error": {
+            "message": "missing or invalid bearer token",
+            "status": "UNAUTHENTICATED"
+          },
+          "requestId": "2b9e6c14-f5a0-4d37-a8c2-7e1d9b03f6a5"
         }
       '''
     }
