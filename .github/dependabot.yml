@@ -1,4 +1,8 @@
 # Dependabot: weekly update PRs for every dependency ecosystem in the repo.
+# Minor and patch updates are grouped into one PR per ecosystem. Major versions are
+# ignored and upgraded by hand, since they need code changes.
+# Note: for 0.x crates Cargo treats a minor bump (0.12 -> 0.14) as breaking, but
+# Dependabot counts it as minor, so a grouped cargo PR can still need code changes.
 
 version: 2
 updates:
@@ -7,11 +11,23 @@ updates:
     directory: /
     schedule: { interval: weekly }
     cooldown: { default-days: 14 }
+    groups:
+      cargo:
+        update-types: [minor, patch]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
   # Actions used by the workflows.
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly }
     cooldown: { default-days: 14 }
+    groups:
+      github-actions:
+        update-types: [minor, patch]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
   # Images in docker/compose*.yaml (Postgres, Redis, RabbitMQ, monitoring).
   # The Dockerfile's base images are build args from env.example/shared.env
   # (BUILDER_IMAGE, RUNTIME_IMAGE), which Dependabot cannot read: bump those by hand.
@@ -19,13 +35,31 @@ updates:
     directory: /docker
     schedule: { interval: weekly }
     cooldown: { default-days: 14 }
+    groups:
+      docker-compose:
+        update-types: [minor, patch]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
   # Providers and modules for the main stack.
   - package-ecosystem: terraform
     directory: /infrastructure/terraform/app
     schedule: { interval: weekly }
     cooldown: { default-days: 14 }
+    groups:
+      terraform:
+        update-types: [minor, patch]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
   # Providers and modules for the one-time bootstrap stack.
   - package-ecosystem: terraform
     directory: /infrastructure/terraform/bootstrap
     schedule: { interval: weekly }
     cooldown: { default-days: 14 }
+    groups:
+      terraform-bootstrap:
+        update-types: [minor, patch]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
