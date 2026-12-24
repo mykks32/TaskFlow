@@ -44,7 +44,7 @@ jobs:
       # Saved per commit and restored from the newest one with the same Cargo.lock and build
       # settings (falling back to any), so the cache follows code changes. Old entries are
       # evicted by GitHub's 10 GB per-repo cache limit.
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: cargo-cache
         with:
           path: cargo-cache
