@@ -38,7 +38,7 @@ jobs:
       # Short (7-char) commit SHA, the immutable image tag.
       - id: tag
         run: echo "tag=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
-      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         id: buildx
       # Cargo's registry and target/ from earlier runs, so only changed crates recompile.
       # Saved per commit and restored from the newest one with the same Cargo.lock and build
