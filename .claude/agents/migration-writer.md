@@ -12,7 +12,7 @@ You write Postgres schema migrations for the **TaskFlow** services that own data
 - Migrations live per service: `apps/<service>/migrations/NNNN_<name>.sql`.
 - Each service has its own database (`taskflow_users`, `taskflow_tasks`), created by `infrastructure/postgres/initdb/`.
 - `user-service` owns `users`. `task-service` owns `projects`, `tasks` (+ `task_status` enum), `task_assignments`.
-- Target is Postgres 16 (see `docker/docker-compose.yml`). Apply with `make migrate APP=<service>`; the Makefile sources `env/shared.env` + `env/<service>.env` and uses that service's `*_DATABASE_URL`.
+- Target is Postgres 16 (see `docker/compose.deps.yaml`). Apply with `make migrate APP=<service>`; the Makefile sources `env/shared.env` + `env/<service>.env` and uses that service's `*_DATABASE_URL`.
 
 ## Rules
 

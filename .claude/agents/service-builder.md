@@ -12,7 +12,7 @@ edition 2024, resolver 3).
 
 - `apps/*` — binaries: `api-gateway`, `user-service`, `task-service`, `realtime-service`, `notification-worker`.
 - `crates/*` — shared libs: `common` (errors), `config` (env), `contracts` (gRPC + events), `observability` (tracing), `messaging` (RabbitMQ).
-- `infrastructure/` — Prometheus / Grafana / RabbitMQ config. `docker-compose.yml` runs Postgres, Redis, RabbitMQ.
+- `infrastructure/` — Prometheus / Grafana / RabbitMQ config. `docker/compose.deps.yaml` runs Postgres, Redis, RabbitMQ.
 
 ## Conventions
 
