@@ -1,11 +1,4 @@
-//! Request-id + access-logging middleware.
-//!
-//! - Reuses an incoming `X-Request-Id` or generates a UUID.
-//! - Echoes it on the response `X-Request-Id` header and injects `"requestId"`
-//!   into every JSON envelope, so clients can correlate requests.
-//! - Logs one structured line per request (method, path, status, latency,
-//!   request id). Bodies are intentionally NOT logged — they can contain
-//!   passwords/tokens.
+//! Request-id and access-logging middleware that also injects `requestId` into JSON envelopes.
 
 use std::time::Instant;
 
@@ -15,13 +8,23 @@ use axum::http::{HeaderValue, header};
 use axum::middleware::Next;
 use axum::response::Response;
 
+/// Name of the request/response header carrying the request id.
 const HEADER: &str = "x-request-id";
 
 /// Request id stashed in request extensions for downstream handlers/extractors.
 #[derive(Clone)]
-#[allow(dead_code)] // read by handlers that opt into request-id correlation
+// Read only by handlers that opt into request-id correlation; none do yet.
+#[allow(dead_code)]
 pub struct RequestId(pub String);
 
+/// Tags each request with an id and logs it.
+///
+/// Reuses an incoming `X-Request-Id` or generates a UUID, echoes it on the
+/// response header, and adds `"requestId"` to JSON object bodies so clients
+/// can correlate requests. Logs method, path, status, latency and id once per
+/// request. Bodies are never logged because they can contain passwords or tokens.
+/// Non-JSON responses pass through untouched; a JSON body that cannot be read
+/// is replaced with an empty body.
 pub async fn middleware(mut req: Request, next: Next) -> Response {
     let id = req
         .headers()
@@ -53,6 +56,7 @@ pub async fn middleware(mut req: Request, next: Next) -> Response {
         );
     }
 
+    // An id from the client may not be a valid header value; skip the echo then.
     if let Ok(value) = HeaderValue::from_str(&id) {
         res.headers_mut().insert(HEADER, value);
     }
@@ -69,6 +73,7 @@ pub async fn middleware(mut req: Request, next: Next) -> Response {
     }
 
     let (mut parts, body) = res.into_parts();
+    // The whole body is buffered with no size limit; acceptable because bodies come from our own handlers.
     let bytes = match to_bytes(body, usize::MAX).await {
         Ok(b) => b,
         Err(_) => return Response::from_parts(parts, Body::empty()),
@@ -80,9 +85,14 @@ pub async fn middleware(mut req: Request, next: Next) -> Response {
                 obj.insert("requestId".into(), serde_json::Value::String(id));
             }
             let out = serde_json::to_vec(&value).unwrap_or_else(|_| bytes.to_vec());
+            // The body length changed, so the old Content-Length would be wrong.
             parts.headers.remove(header::CONTENT_LENGTH);
             Response::from_parts(parts, Body::from(out))
         }
         Err(_) => Response::from_parts(parts, Body::from(bytes)),
     }
 }
+
+#[cfg(test)]
+#[path = "request_id_tests.rs"]
+mod tests;

@@ -7,9 +7,12 @@ use common::response::ApiResponse;
 use contracts::task::v1::CreateProjectRequest;
 
 use super::dto::{CreateProjectBody, ProjectOut};
-use crate::error::ApiError;
+use crate::common::error::ApiError;
 use crate::state::AppState;
 
+/// `POST /projects`: creates a project in task-service.
+///
+/// The owner is taken from the request body, not from an authenticated identity.
 pub async fn create_project(
     State(mut state): State<AppState>,
     Json(body): Json<CreateProjectBody>,

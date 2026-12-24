@@ -6,10 +6,12 @@ use common::response::ApiResponse;
 
 use contracts::user::v1::{LoginRequest, RegisterRequest, VerifyTokenRequest};
 
-use super::dto::{AuthOut, LoginBody, RegisterBody, UserOut, VerifyBody, VerifyOut};
-use crate::error::ApiError;
+use super::dto::{AuthOut, LoginBody, RegisterBody, VerifyBody, VerifyOut};
+use crate::common::dto::UserOut;
+use crate::common::error::ApiError;
 use crate::state::AppState;
 
+/// Converts the gRPC auth response; a missing `user` becomes an empty default user.
 fn to_auth(resp: contracts::user::v1::AuthResponse) -> AuthOut {
     let user = resp.user.unwrap_or_default();
     AuthOut {
@@ -22,6 +24,10 @@ fn to_auth(resp: contracts::user::v1::AuthResponse) -> AuthOut {
     }
 }
 
+/// `POST /auth/register`: creates a user and returns a token.
+///
+/// Validation and uniqueness live in user-service: a duplicate email maps to 409,
+/// invalid input to 400.
 pub async fn register(
     State(mut state): State<AppState>,
     Json(body): Json<RegisterBody>,
@@ -38,6 +44,9 @@ pub async fn register(
     Ok(Json(ApiResponse::ok(to_auth(resp))))
 }
 
+/// `POST /auth/login`: exchanges email and password for a token.
+///
+/// Bad credentials surface as 401 from user-service.
 pub async fn login(
     State(mut state): State<AppState>,
     Json(body): Json<LoginBody>,
@@ -53,6 +62,10 @@ pub async fn login(
     Ok(Json(ApiResponse::ok(to_auth(resp))))
 }
 
+/// `POST /auth/verify`: asks user-service whether a JWT is valid and for whom.
+///
+/// An invalid token is reported through `valid: false` in the body, not an HTTP error,
+/// unless user-service returns an error status.
 pub async fn verify(
     State(mut state): State<AppState>,
     Json(body): Json<VerifyBody>,

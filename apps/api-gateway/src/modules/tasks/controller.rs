@@ -10,9 +10,10 @@ use contracts::task::v1::{
 };
 
 use super::dto::{AssignTaskBody, CreateTaskBody, TaskOut, UpdateTaskBody};
-use crate::error::ApiError;
+use crate::common::error::ApiError;
 use crate::state::AppState;
 
+/// Converts the gRPC task message into the JSON response shape.
 fn task_out(t: PbTask) -> TaskOut {
     TaskOut {
         id: t.id,
@@ -24,6 +25,9 @@ fn task_out(t: PbTask) -> TaskOut {
     }
 }
 
+/// `POST /projects/:project_id/tasks`: creates a task in a project.
+///
+/// `created_by` comes from the body and is forwarded unchecked; access control is left to task-service.
 pub async fn create_task(
     State(mut state): State<AppState>,
     Path(project_id): Path<String>,
@@ -42,6 +46,10 @@ pub async fn create_task(
     Ok(Json(ApiResponse::ok(task_out(t))))
 }
 
+/// `PATCH /tasks/:id`: replaces title, description and status of a task.
+///
+/// `title`, `status` and `updated_by` are required. An omitted `description` is sent as empty
+/// and overwrites the stored one, so this behaves like a full update, not a partial one.
 pub async fn update_task(
     State(mut state): State<AppState>,
     Path(id): Path<String>,
@@ -61,6 +69,7 @@ pub async fn update_task(
     Ok(Json(ApiResponse::ok(task_out(t))))
 }
 
+/// `POST /tasks/:id/assign`: sets the assignee, which makes task-service emit a `TaskAssigned` event.
 pub async fn assign_task(
     State(mut state): State<AppState>,
     Path(id): Path<String>,
@@ -78,6 +87,11 @@ pub async fn assign_task(
     Ok(Json(ApiResponse::ok(task_out(t))))
 }
 
+/// `GET /projects/:project_id/tasks`: one page of tasks using cursor pagination.
+///
+/// Query: `first` (page size; 0 or absent lets task-service pick 20, max 100) and
+/// `after` (cursor from a previous `endCursor`). The response carries `meta` and
+/// `links`, with `links.next` set only when more pages exist.
 pub async fn list_tasks(
     State(mut state): State<AppState>,
     Path(project_id): Path<String>,
@@ -99,6 +113,7 @@ pub async fn list_tasks(
     let page = resp.page_info.unwrap_or_default();
     let tasks: Vec<TaskOut> = resp.tasks.into_iter().map(task_out).collect();
 
+    // Mirrors task-service's default page size so the next link keeps the same size.
     let page_size = if first == 0 { 20 } else { first };
     let next = (page.has_next_page && !page.end_cursor.is_empty()).then(|| {
         format!(
@@ -109,6 +124,7 @@ pub async fn list_tasks(
         )
     });
 
+    // Empty cursors from gRPC mean "none"; expose them as null.
     let meta = PageMeta {
         count: None,
         has_next_page: page.has_next_page,

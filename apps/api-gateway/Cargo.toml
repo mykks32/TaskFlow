@@ -26,3 +26,6 @@ uuid.workspace = true
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+futures-util.workspace = true

@@ -6,10 +6,13 @@ use common::response::ApiResponse;
 
 use contracts::user::v1::GetUserRequest;
 
-use super::dto::UserOut;
-use crate::error::ApiError;
+use crate::common::dto::UserOut;
+use crate::common::error::ApiError;
 use crate::state::AppState;
 
+/// `GET /users/:id`: fetches a user by id from user-service.
+///
+/// A missing user maps to 404.
 pub async fn get_user(
     State(mut state): State<AppState>,
     Path(id): Path<String>,
