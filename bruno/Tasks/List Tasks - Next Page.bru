@@ -15,9 +15,56 @@ params:query {
   after: {{afterCursor}}
 }
 
+assert {
+  res.status: eq 200
+  res.body.requestId: isString
+  res.body.data: isArray
+  res.body.meta.hasNextPage: isBoolean
+}
+
+tests {
+  test("requestId matches the x-request-id header", function () {
+    expect(res.getBody().requestId).to.equal(res.getHeader("x-request-id"));
+  });
+
+  test("no error on success", function () {
+    expect(res.getBody().error == null).to.equal(true);
+  });
+
+  test("a page after a cursor reports a previous page", function () {
+    if (bru.getVar("afterCursor")) expect(res.getBody().meta.hasPreviousPage).to.equal(true);
+  });
+
+  test("links.next is set exactly when hasNextPage is true", function () {
+    const body = res.getBody();
+    if (body.meta.hasNextPage) expect(body.links.next).to.be.a("string");
+    else expect(body.links.next).to.equal(null);
+  });
+}
+
 docs {
-  Follows links.next / meta.endCursor from "List Tasks". Returns the next page;
-  on the last page meta.hasNextPage is false and links.next is null.
+  Same route as List Tasks, with `after={{afterCursor}}` (the `meta.endCursor`
+  saved by List Tasks). Returns the next page; on the last page
+  `meta.hasNextPage` is false and `links.next` is null. In a fresh collection run
+  the project has one task, so this page is empty.
+
+  Errors:
+  - 400 INVALID_ARGUMENT "invalid cursor": `after` is not a cursor.
+  - See List Tasks for the other cases.
+
+  Envelope: `{ data: [...], meta, links, requestId }`. Unlike the other routes
+  there is no `error` key on success. `meta { hasNextPage, hasPreviousPage,
+  startCursor, endCursor }` (cursors null when the page is empty);
+  `links { self, previous, next }`, where `previous` is always null and `next`
+  is set only when `hasNextPage` is true.
+
+  Known bug: `links.next` puts the cursor into the URL without URL-encoding it.
+  Today's cursors are URL-safe unpadded base64 (only `A-Z a-z 0-9 - _`), so the
+  links work, but they would break if the cursor format ever changed. Sending
+  `meta.endCursor` as `after` (as this collection does) is the safer path.
+
+  Known bug: `assignee_id` comes back "" from Update Task and List Tasks even
+  after the task was assigned; only the Assign Task response shows it.
 }
 
 settings {
@@ -26,10 +73,10 @@ settings {
 
 example {
   name: Last Page
-  description: Final page — hasNextPage false, links.next null
+  description: Final page - hasNextPage false, links.next null
 
   request: {
-    url: http://localhost:8080/projects/0b94986b-dfc0-46c0-82bf-c8005a24192a/tasks?first=2&after=MjAyNi0xMi0xM1QxNDo1NToyNi44OD...
+    url: http://localhost:8080/projects/eb5c50b9-6c33-4bec-b458-1e545989e9ea/tasks?first=2&after=MjAyNi0xMi0yNFQxNTowMDoxNi4yMzM5ODIrMDA6MDB8M2M3YjZhYjctZmUwZC00Njg4LWIwM2UtNDEwY2UyZGEzOGZh
     method: get
     mode: none
   }
@@ -37,6 +84,7 @@ example {
   response: {
     headers: {
       content-type: application/json
+      x-request-id: 2e2b2ebf-9ed8-42ca-8ae3-3ff6a716344a
     }
 
     status: {
@@ -49,20 +97,64 @@ example {
       content: '''
         {
           "data": [
-            { "id": "90d07fba", "project_id": "0b94986b", "title": "T3", "description": "", "status": "todo", "assignee_id": "" }
+            {
+              "assignee_id": "",
+              "description": "",
+              "id": "5f8cc88e-ddf5-43fe-8fda-bda7e448bf53",
+              "project_id": "eb5c50b9-6c33-4bec-b458-1e545989e9ea",
+              "status": "todo",
+              "title": "Write the docs"
+            }
           ],
+          "links": {
+            "next": null,
+            "previous": null,
+            "self": "/projects/eb5c50b9-6c33-4bec-b458-1e545989e9ea/tasks?first=2&after=MjAyNi0xMi0yNFQxNTowMDoxNi4yMzM5ODIrMDA6MDB8M2M3YjZhYjctZmUwZC00Njg4LWIwM2UtNDEwY2UyZGEzOGZh"
+          },
           "meta": {
+            "endCursor": "MjAyNi0xMi0yNFQxNTowMDoxNi4yNTE1NzcrMDA6MDB8NWY4Y2M4OGUtZGRmNS00M2ZlLThmZGEtYmRhN2U0NDhiZjUz",
             "hasNextPage": false,
             "hasPreviousPage": true,
-            "startCursor": "MjAyNi0xMi0xM1Q...",
-            "endCursor": "MjAyNi0xMi0xM1Q..."
+            "startCursor": "MjAyNi0xMi0yNFQxNTowMDoxNi4yNTE1NzcrMDA6MDB8NWY4Y2M4OGUtZGRmNS00M2ZlLThmZGEtYmRhN2U0NDhiZjUz"
           },
-          "links": {
-            "self": "/projects/0b94986b/tasks?first=2&after=MjAyNi...",
-            "previous": null,
-            "next": null
+          "requestId": "2e2b2ebf-9ed8-42ca-8ae3-3ff6a716344a"
+        }
+      '''
+    }
+  }
+}
+
+example {
+  name: Invalid Cursor
+  description: 400 - after is not a valid cursor
+
+  request: {
+    url: http://localhost:8080/projects/4205e625-197f-4876-87b5-8115ba519160/tasks?first=2&after=garbage
+    method: get
+    mode: none
+  }
+
+  response: {
+    headers: {
+      content-type: application/json
+      x-request-id: 0457bbb0-e5b9-4b96-bf01-fd5149111658
+    }
+
+    status: {
+      code: 400
+      text: Bad Request
+    }
+
+    body: {
+      type: json
+      content: '''
+        {
+          "data": null,
+          "error": {
+            "message": "invalid argument: invalid cursor",
+            "status": "INVALID_ARGUMENT"
           },
-          "requestId": "437057ae-1322-47f3-80f4-89ff3bcd0f8b"
+          "requestId": "0457bbb0-e5b9-4b96-bf01-fd5149111658"
         }
       '''
     }

@@ -16,6 +16,35 @@ body:json {
   }
 }
 
+assert {
+  res.status: eq 200
+  res.body.error: isNull
+  res.body.requestId: isString
+  res.body.data.valid: eq true
+  res.body.data.user_id: eq {{userId}}
+}
+
+tests {
+  test("requestId matches the x-request-id header", function () {
+    expect(res.getBody().requestId).to.equal(res.getHeader("x-request-id"));
+  });
+}
+
+docs {
+  `POST /auth/verify` asks user-service whether a JWT is valid and whose it is.
+
+  Body (required): `token`. Uses the `token` saved by Register/Login.
+  Success: `data { valid, user_id }`. An invalid or expired token is still
+  200, with `valid: false` and `user_id: ""`.
+
+  Errors:
+  - 422 (text/plain): `token` missing.
+  - 503 UNAVAILABLE: user-service unreachable.
+
+  422 (missing/mistyped JSON field) and 415 (no `content-type: application/json`)
+  come from the gateway's JSON extractor as text/plain, not the JSON envelope.
+}
+
 settings {
   encodeUrl: true
 }
@@ -30,7 +59,7 @@ example {
     mode: json
     body:json: {
       {
-        "token": "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiI0NjA1ZTkyNCJ9.sig"
+        "token": "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJzdWIiOi...truncated"
       }
     }
   }
@@ -38,7 +67,7 @@ example {
   response: {
     headers: {
       content-type: application/json
-      x-request-id: 9e1c3f26-4d8a-4c3f-9b7e-3a4b5c6d7e82
+      x-request-id: 6ee1db86-cbf0-49f0-b284-8c59b8ae9dae
     }
 
     status: {
@@ -51,11 +80,11 @@ example {
       content: '''
         {
           "data": {
-            "valid": true,
-            "user_id": "4605e924-bc8a-40d1-ae40-879b0ce1bcfa"
+            "user_id": "6b8357cf-f3ce-4573-ac09-03d95afe5232",
+            "valid": true
           },
           "error": null,
-          "requestId": "9e1c3f26-4d8a-4c3f-9b7e-3a4b5c6d7e82"
+          "requestId": "6ee1db86-cbf0-49f0-b284-8c59b8ae9dae"
         }
       '''
     }
@@ -64,7 +93,7 @@ example {
 
 example {
   name: Invalid
-  description: A malformed or expired token (no error, valid is false)
+  description: 200 - malformed or expired token, valid is false
 
   request: {
     url: http://localhost:8080/auth/verify
@@ -80,7 +109,7 @@ example {
   response: {
     headers: {
       content-type: application/json
-      x-request-id: a0f2d437-5e9b-4d40-ac8f-4b5c6d7e8f93
+      x-request-id: 6c645c55-3e1a-49e7-b5e3-3c9b3228eae2
     }
 
     status: {
@@ -93,12 +122,45 @@ example {
       content: '''
         {
           "data": {
-            "valid": false,
-            "user_id": ""
+            "user_id": "",
+            "valid": false
           },
           "error": null,
-          "requestId": "a0f2d437-5e9b-4d40-ac8f-4b5c6d7e8f93"
+          "requestId": "6c645c55-3e1a-49e7-b5e3-3c9b3228eae2"
         }
+      '''
+    }
+  }
+}
+
+example {
+  name: Missing Token
+  description: 422 - field missing (text/plain, no envelope)
+
+  request: {
+    url: http://localhost:8080/auth/verify
+    method: post
+    mode: json
+    body:json: {
+      {}
+    }
+  }
+
+  response: {
+    headers: {
+      content-type: text/plain; charset=utf-8
+      x-request-id: bf61ca78-5485-47bd-bd61-5e3f32a1e5a7
+    }
+
+    status: {
+      code: 422
+      text: Unprocessable Entity
+    }
+
+    body: {
+      type: text
+      content: '''
+        Failed to deserialize the JSON body into the target type: missing field `token` at line 1 column 2
       '''
     }
   }

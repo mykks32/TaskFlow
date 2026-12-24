@@ -18,10 +18,54 @@ body:json {
   }
 }
 
+assert {
+  res.status: eq 200
+  res.body.error: isNull
+  res.body.requestId: isString
+  res.body.data.id: isString
+  res.body.data.project_id: eq {{projectId}}
+  res.body.data.status: eq todo
+}
+
 script:post-response {
   if (res.body && res.body.data && res.body.data.id) {
-    bru.setEnvVar("taskId", res.body.data.id);
+    bru.setVar("taskId", res.body.data.id);
   }
+}
+
+tests {
+  test("requestId matches the x-request-id header", function () {
+    expect(res.getBody().requestId).to.equal(res.getHeader("x-request-id"));
+  });
+
+  test("a new task is unassigned and keeps its description", function () {
+    const t = res.getBody().data;
+    expect(t.assignee_id).to.equal("");
+    expect(t.description).to.equal("First draft");
+  });
+}
+
+docs {
+  `POST /projects/:project_id/tasks` creates a task (status `todo`) in a project.
+  Stores `taskId`. Publishes a `TaskCreated` event.
+
+  Body: `title` (required, non-empty), `created_by` (required, UUID),
+  `description` (optional, defaults to "").
+  Success: `data { id, project_id, title, description, status, assignee_id }`.
+
+  Errors:
+  - 400 INVALID_ARGUMENT: project id, or `created_by`, is not a UUID; title empty;
+    "project does not exist" for an unknown project (400, not 404).
+  - 422 (text/plain): a required field is missing.
+  - 503 UNAVAILABLE: task-service unreachable.
+
+  422 (missing/mistyped JSON field) and 415 (no `content-type: application/json`)
+  come from the gateway's JSON extractor as text/plain, not the JSON envelope.
+
+  Known gap: no route authenticates the caller. Ids such as owner_id,
+  created_by, updated_by and assigned_by are taken from the request body as-is,
+  so any client can act as any user.
+  Any `created_by` can add tasks to any project; project access is not checked.
 }
 
 settings {
@@ -30,17 +74,17 @@ settings {
 
 example {
   name: Success
-  description: Creates a task under the project
+  description: Creates a task under the project; publishes TaskCreated
 
   request: {
-    url: http://localhost:8080/projects/0b94986b-dfc0-46c0-82bf-c8005a24192a/tasks
+    url: http://localhost:8080/projects/4205e625-197f-4876-87b5-8115ba519160/tasks
     method: post
     mode: json
     body:json: {
       {
         "title": "Write the spec",
         "description": "First draft",
-        "created_by": "11111111-1111-1111-1111-111111111111"
+        "created_by": "6b8357cf-f3ce-4573-ac09-03d95afe5232"
       }
     }
   }
@@ -48,6 +92,7 @@ example {
   response: {
     headers: {
       content-type: application/json
+      x-request-id: df033b99-7de7-4fbb-a624-57a34d5359fc
     }
 
     status: {
@@ -60,16 +105,223 @@ example {
       content: '''
         {
           "data": {
-            "id": "70fc8938-192d-48da-aaba-52f26204e4d7",
-            "project_id": "0b94986b-dfc0-46c0-82bf-c8005a24192a",
-            "title": "Write the spec",
+            "assignee_id": "",
             "description": "First draft",
+            "id": "32d8ecbe-25f0-41f8-aa83-1f57b19bb4c3",
+            "project_id": "4205e625-197f-4876-87b5-8115ba519160",
             "status": "todo",
-            "assignee_id": ""
+            "title": "Write the spec"
           },
           "error": null,
-          "requestId": "3ad7f69d-3bbe-46a6-bb04-da308211a2fa"
+          "requestId": "df033b99-7de7-4fbb-a624-57a34d5359fc"
         }
+      '''
+    }
+  }
+}
+
+example {
+  name: Invalid Project Id
+  description: 400 - project id is not a UUID
+
+  request: {
+    url: http://localhost:8080/projects/abc/tasks
+    method: post
+    mode: json
+    body:json: {
+      {
+        "title": "Write the spec",
+        "created_by": "6b8357cf-f3ce-4573-ac09-03d95afe5232"
+      }
+    }
+  }
+
+  response: {
+    headers: {
+      content-type: application/json
+      x-request-id: 93ee9948-8e0f-4b2d-b967-5e2defbe8f1d
+    }
+
+    status: {
+      code: 400
+      text: Bad Request
+    }
+
+    body: {
+      type: json
+      content: '''
+        {
+          "data": null,
+          "error": {
+            "message": "invalid argument: invalid project_id",
+            "status": "INVALID_ARGUMENT"
+          },
+          "requestId": "93ee9948-8e0f-4b2d-b967-5e2defbe8f1d"
+        }
+      '''
+    }
+  }
+}
+
+example {
+  name: Unknown Project
+  description: 400 - project does not exist (not 404)
+
+  request: {
+    url: http://localhost:8080/projects/00000000-0000-0000-0000-000000000000/tasks
+    method: post
+    mode: json
+    body:json: {
+      {
+        "title": "Write the spec",
+        "created_by": "6b8357cf-f3ce-4573-ac09-03d95afe5232"
+      }
+    }
+  }
+
+  response: {
+    headers: {
+      content-type: application/json
+      x-request-id: df190fee-c564-437e-952b-06bca98086d9
+    }
+
+    status: {
+      code: 400
+      text: Bad Request
+    }
+
+    body: {
+      type: json
+      content: '''
+        {
+          "data": null,
+          "error": {
+            "message": "invalid argument: project does not exist",
+            "status": "INVALID_ARGUMENT"
+          },
+          "requestId": "df190fee-c564-437e-952b-06bca98086d9"
+        }
+      '''
+    }
+  }
+}
+
+example {
+  name: Empty Title
+  description: 400 - title is empty
+
+  request: {
+    url: http://localhost:8080/projects/4205e625-197f-4876-87b5-8115ba519160/tasks
+    method: post
+    mode: json
+    body:json: {
+      {
+        "title": "",
+        "created_by": "6b8357cf-f3ce-4573-ac09-03d95afe5232"
+      }
+    }
+  }
+
+  response: {
+    headers: {
+      content-type: application/json
+      x-request-id: 3c4075aa-3357-4fa4-a771-1851d025ae37
+    }
+
+    status: {
+      code: 400
+      text: Bad Request
+    }
+
+    body: {
+      type: json
+      content: '''
+        {
+          "data": null,
+          "error": {
+            "message": "invalid argument: title is required",
+            "status": "INVALID_ARGUMENT"
+          },
+          "requestId": "3c4075aa-3357-4fa4-a771-1851d025ae37"
+        }
+      '''
+    }
+  }
+}
+
+example {
+  name: Invalid Created By
+  description: 400 - created_by is not a UUID
+
+  request: {
+    url: http://localhost:8080/projects/4205e625-197f-4876-87b5-8115ba519160/tasks
+    method: post
+    mode: json
+    body:json: {
+      {
+        "title": "Write the spec",
+        "created_by": "abc"
+      }
+    }
+  }
+
+  response: {
+    headers: {
+      content-type: application/json
+      x-request-id: b211aa8b-1e50-46b1-a756-cfa6c9b216d5
+    }
+
+    status: {
+      code: 400
+      text: Bad Request
+    }
+
+    body: {
+      type: json
+      content: '''
+        {
+          "data": null,
+          "error": {
+            "message": "invalid argument: invalid created_by",
+            "status": "INVALID_ARGUMENT"
+          },
+          "requestId": "b211aa8b-1e50-46b1-a756-cfa6c9b216d5"
+        }
+      '''
+    }
+  }
+}
+
+example {
+  name: Missing Created By
+  description: 422 - field missing (text/plain, no envelope)
+
+  request: {
+    url: http://localhost:8080/projects/4205e625-197f-4876-87b5-8115ba519160/tasks
+    method: post
+    mode: json
+    body:json: {
+      {
+        "title": "Write the spec"
+      }
+    }
+  }
+
+  response: {
+    headers: {
+      content-type: text/plain; charset=utf-8
+      x-request-id: 9c01b3e0-3d8e-4ae4-8a7e-131a410b591f
+    }
+
+    status: {
+      code: 422
+      text: Unprocessable Entity
+    }
+
+    body: {
+      type: text
+      content: '''
+        Failed to deserialize the JSON body into the target type: missing field `created_by` at line 3 column 1
       '''
     }
   }

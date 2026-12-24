@@ -19,9 +19,52 @@ body:json {
   }
 }
 
+assert {
+  res.status: eq 200
+  res.body.error: isNull
+  res.body.requestId: isString
+  res.body.data.id: eq {{taskId}}
+  res.body.data.status: eq in_progress
+  res.body.data.title: eq Write the spec (v2)
+}
+
+tests {
+  test("requestId matches the x-request-id header", function () {
+    expect(res.getBody().requestId).to.equal(res.getHeader("x-request-id"));
+  });
+
+  test("replaces the description", function () {
+    expect(res.getBody().data.description).to.equal("Reviewed draft");
+  });
+}
+
 docs {
-  status must be one of: todo, in_progress, done (else 400 INVALID_ARGUMENT).
-  Publishes a TaskUpdated event.
+  `PATCH /tasks/:id` replaces a task's title, description and status. Publishes
+  a `TaskUpdated` event.
+
+  Body: `title`, `status`, `updated_by` are required. `status` must be one of
+  `todo`, `in_progress`, `done`.
+
+  Despite the PATCH verb this is a full update: an omitted `description` is
+  sent as "" and OVERWRITES the stored description. Always send the current
+  description if you want to keep it. An empty `title` is accepted here (Create
+  Task rejects it).
+
+  Errors:
+  - 400 INVALID_ARGUMENT: task id or `updated_by` is not a UUID, or invalid status.
+  - 404 NOT_FOUND: no task with that id.
+  - 422 (text/plain): a required field is missing.
+  - 503 UNAVAILABLE: task-service unreachable.
+
+  422 (missing/mistyped JSON field) and 415 (no `content-type: application/json`)
+  come from the gateway's JSON extractor as text/plain, not the JSON envelope.
+
+  Known bug: `assignee_id` comes back "" from Update Task and List Tasks even
+  after the task was assigned; only the Assign Task response shows it.
+
+  Known gap: no route authenticates the caller. Ids such as owner_id,
+  created_by, updated_by and assigned_by are taken from the request body as-is,
+  so any client can act as any user.
 }
 
 settings {
@@ -30,10 +73,10 @@ settings {
 
 example {
   name: Success
-  description: Updates fields + status; publishes TaskUpdated
+  description: Updates title, description and status; publishes TaskUpdated
 
   request: {
-    url: http://localhost:8080/tasks/70fc8938-192d-48da-aaba-52f26204e4d7
+    url: http://localhost:8080/tasks/32d8ecbe-25f0-41f8-aa83-1f57b19bb4c3
     method: patch
     mode: json
     body:json: {
@@ -41,7 +84,7 @@ example {
         "title": "Write the spec (v2)",
         "description": "Reviewed draft",
         "status": "in_progress",
-        "updated_by": "11111111-1111-1111-1111-111111111111"
+        "updated_by": "6b8357cf-f3ce-4573-ac09-03d95afe5232"
       }
     }
   }
@@ -49,6 +92,7 @@ example {
   response: {
     headers: {
       content-type: application/json
+      x-request-id: 7524f065-568a-4dc4-a100-c8cb9ed9530c
     }
 
     status: {
@@ -61,15 +105,15 @@ example {
       content: '''
         {
           "data": {
-            "id": "70fc8938-192d-48da-aaba-52f26204e4d7",
-            "project_id": "0b94986b-dfc0-46c0-82bf-c8005a24192a",
-            "title": "Write the spec (v2)",
+            "assignee_id": "",
             "description": "Reviewed draft",
+            "id": "32d8ecbe-25f0-41f8-aa83-1f57b19bb4c3",
+            "project_id": "4205e625-197f-4876-87b5-8115ba519160",
             "status": "in_progress",
-            "assignee_id": ""
+            "title": "Write the spec (v2)"
           },
           "error": null,
-          "requestId": "7c9a1f04-2b6e-4a1d-9f5c-1e2d3c4b5a60"
+          "requestId": "7524f065-568a-4dc4-a100-c8cb9ed9530c"
         }
       '''
     }
@@ -78,18 +122,17 @@ example {
 
 example {
   name: Invalid Status
-  description: status outside the allowed enum
+  description: 400 - status outside todo, in_progress, done
 
   request: {
-    url: http://localhost:8080/tasks/70fc8938-192d-48da-aaba-52f26204e4d7
+    url: http://localhost:8080/tasks/32d8ecbe-25f0-41f8-aa83-1f57b19bb4c3
     method: patch
     mode: json
     body:json: {
       {
-        "title": "x",
-        "description": "",
+        "title": "Write the spec (v2)",
         "status": "nope",
-        "updated_by": "11111111-1111-1111-1111-111111111111"
+        "updated_by": "6b8357cf-f3ce-4573-ac09-03d95afe5232"
       }
     }
   }
@@ -97,6 +140,7 @@ example {
   response: {
     headers: {
       content-type: application/json
+      x-request-id: 280fbd4f-5101-4c9f-8f01-7911668e083d
     }
 
     status: {
@@ -110,11 +154,135 @@ example {
         {
           "data": null,
           "error": {
-            "status": "INVALID_ARGUMENT",
-            "message": "invalid argument: invalid status 'nope'"
+            "message": "invalid argument: invalid status 'nope'",
+            "status": "INVALID_ARGUMENT"
           },
-          "requestId": "8d0b2e15-3c7f-4b2e-8a6d-2f3e4d5c6b71"
+          "requestId": "280fbd4f-5101-4c9f-8f01-7911668e083d"
         }
+      '''
+    }
+  }
+}
+
+example {
+  name: Invalid Task Id
+  description: 400 - task id is not a UUID
+
+  request: {
+    url: http://localhost:8080/tasks/abc
+    method: patch
+    mode: json
+    body:json: {
+      {
+        "title": "Write the spec (v2)",
+        "status": "done",
+        "updated_by": "6b8357cf-f3ce-4573-ac09-03d95afe5232"
+      }
+    }
+  }
+
+  response: {
+    headers: {
+      content-type: application/json
+      x-request-id: 750899a2-9cca-45f2-ac94-0f38c56b2aae
+    }
+
+    status: {
+      code: 400
+      text: Bad Request
+    }
+
+    body: {
+      type: json
+      content: '''
+        {
+          "data": null,
+          "error": {
+            "message": "invalid argument: invalid task id",
+            "status": "INVALID_ARGUMENT"
+          },
+          "requestId": "750899a2-9cca-45f2-ac94-0f38c56b2aae"
+        }
+      '''
+    }
+  }
+}
+
+example {
+  name: Not Found
+  description: 404 - no task with that id
+
+  request: {
+    url: http://localhost:8080/tasks/00000000-0000-0000-0000-000000000000
+    method: patch
+    mode: json
+    body:json: {
+      {
+        "title": "Write the spec (v2)",
+        "status": "done",
+        "updated_by": "6b8357cf-f3ce-4573-ac09-03d95afe5232"
+      }
+    }
+  }
+
+  response: {
+    headers: {
+      content-type: application/json
+      x-request-id: 3ceb2fea-ce28-4e7c-a490-bc8f23a446c4
+    }
+
+    status: {
+      code: 404
+      text: Not Found
+    }
+
+    body: {
+      type: json
+      content: '''
+        {
+          "data": null,
+          "error": {
+            "message": "not found",
+            "status": "NOT_FOUND"
+          },
+          "requestId": "3ceb2fea-ce28-4e7c-a490-bc8f23a446c4"
+        }
+      '''
+    }
+  }
+}
+
+example {
+  name: Missing Status
+  description: 422 - field missing (text/plain, no envelope)
+
+  request: {
+    url: http://localhost:8080/tasks/32d8ecbe-25f0-41f8-aa83-1f57b19bb4c3
+    method: patch
+    mode: json
+    body:json: {
+      {
+        "title": "Write the spec (v2)",
+        "updated_by": "6b8357cf-f3ce-4573-ac09-03d95afe5232"
+      }
+    }
+  }
+
+  response: {
+    headers: {
+      content-type: text/plain; charset=utf-8
+      x-request-id: 96b17e37-10f1-4ab1-b2f1-955d70aa4ceb
+    }
+
+    status: {
+      code: 422
+      text: Unprocessable Entity
+    }
+
+    body: {
+      type: text
+      content: '''
+        Failed to deserialize the JSON body into the target type: missing field `status` at line 4 column 1
       '''
     }
   }

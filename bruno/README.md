@@ -1,63 +1,175 @@
-# Bruno API tests
+# Bruno API collection
 
-HTTP request collection for TaskFlow's public API (the **api-gateway**), tested
-with [Bruno](https://usebruno.com).
+Requests, saved examples and assertions for TaskFlow's public HTTP API (the
+**api-gateway**), for [Bruno](https://usebruno.com). Every route in
+`apps/api-gateway/src/modules/mod.rs` has one request here.
 
 ## Layout
 
 ```
-Auth/     POST /auth/register · /auth/login · /auth/verify
-Users/    GET  /users/:id
-Errors/   failure / edge cases (409, 400, 401, 404, …)
-environments/  local (localhost:8080) · docker (Kiri hostname)
+Auth/          Register · Login · Verify Token
+Users/         Get User
+Projects/      Create Project
+Realtime/      Health · Connect (WebSocket, manual; realtime-service, not the gateway)
+Tasks/         Create Task · List Tasks · List Tasks - Next Page · Update Task · Assign Task
+environments/  local (http://localhost:8080, localhost:8082) · docker (Kiri proxy hostname)
 ```
-
-## Setup
-
-1. Bruno → **Open Collection** → select this `bruno/` folder.
-2. Pick an environment (top-right): **local** or **docker**.
 
 ## Run the API
 
 ```bash
-make up                        # Postgres/Redis/RabbitMQ
-make migrate APP=user-service
-make run APP=user-service      # gRPC backend on :50051
-make run APP=api-gateway       # REST gateway on :8080
+make stack    # infra + all 5 services in Docker; gateway on 127.0.0.1:8080
+curl -s 127.0.0.1:8080/health   # prints "ok" when the gateway is up
 ```
 
-Then run the requests top-to-bottom: **Register → Login → Verify Token → Get
-User**. Register/Login save `token` and `userId` into the environment via a
-post-response script, so later requests reuse them automatically.
+`make up` starts only the infrastructure (Postgres, Redis, RabbitMQ), which is
+not enough: the Projects and Tasks requests need task-service and the Auth and
+Users requests need user-service, both behind the gateway.
+
+## Environments
+
+- **local**: `http://localhost:8080`. Use this one. It works with `make stack`
+  and with services run by hand (`make run APP=...`).
+- **docker**: `http://api-gateway.taskflow.kiri.localhost`. Only for when you run
+  the Kiri local proxy yourself; nothing in this repo configures that hostname.
+  Otherwise use `local`.
+
+Both declare `token`, `userId`, `projectId`, `taskId`, `afterCursor` and `email`
+empty. Keep them empty in git. They also declare `realtimeUrl` (host and port of
+the realtime-service, no scheme: `localhost:8082` locally,
+`realtime-service.taskflow.kiri.localhost` in docker).
+
+## Run the collection
+
+From the CLI (same pinned version as CI):
+
+```bash
+make test-api
+# or
+cd bruno && npx --yes @usebruno/cli@4.4.0 run --env local
+```
+
+In the app: **Open Collection** → this `bruno/` folder → pick the **local**
+environment → run the collection, or run requests top to bottom.
+
+Requests share values through runtime variables set in their scripts, so run
+them in order: **Register → Login → Verify Token → Create Project → Create Task
+→ List Tasks → List Tasks - Next Page → Update Task → Assign Task → Get User**
+(Realtime requests are independent of that chain).
+
+- Register picks a fresh `email` (`alice+<timestamp>@example.com`) so the
+  collection can be re-run without a 409; Login reuses it.
+- Register/Login set `token` and `userId`; Create Project sets `projectId`;
+  Create Task sets `taskId`; List Tasks sets `afterCursor`.
+- These are runtime variables (`bru.setVar`), not environment variables, so
+  `bru run` does not write them back into `environments/*.bru`.
+
+Every request has an `assert {}` block (status code, `error` null on success,
+`requestId` present, key data fields) and a `tests {}` block (e.g. `requestId`
+matches the `x-request-id` header). A run fails if the API drifts.
+
+## Realtime (WebSocket)
+
+The realtime-service is separate from the gateway (default port 8082, no
+`{ data, error, requestId }` envelope). It requires a JWT.
+
+- `Realtime/Health`: `GET /health` returns plain `ok`. Runs and asserts in `bru run`.
+- `Realtime/Connect`: WebSocket `ws://{{realtimeUrl}}/ws?project_id={{projectId}}`
+  with `Authorization: Bearer {{token}}`. The room is `project:<id>`; the old
+  `room` parameter is gone. Its Docs tab describes auth, the 400/401/403/503
+  pre-upgrade errors, the 4001 close and the frame shapes.
+
+**`bru run` cannot test WebSockets.** CLI 4.4.0 parses `type: ws` requests but
+fails them with "Unsupported protocol ws:", and it cannot assert on received
+messages. Connect is therefore tagged `manual`, and `make test-api` and CI run the
+CLI with `--exclude-tags=manual`, so it is left out of automated runs. Test it by hand:
+
+- Bruno desktop: run Auth/Register (or Login) and Projects/Create Project so
+  `token` and `projectId` are set, connect `Realtime/Connect`, then run
+  Tasks/Create Task, Update Task and Assign Task one at a time (not the runner)
+  to see `task_event` frames. Assign Task also streams `notification_event`
+  frames. The socket is push-only; frames you send are ignored.
+- Or `wscat -c "ws://localhost:8082/ws?project_id=<uuid>" -H "Authorization: Bearer <jwt>"`.
+- Browsers: `new WebSocket(url, ["bearer", token])`.
+
+Frames from the server are JSON text:
+`{"type":"presence","event":"join"|"leave","room","client","clients"}` and
+`{"type":"task_event","room":"project:<id>","event":"task.created|task.updated|task.assigned","data":{...}}` and
+`{"type":"notification_event","room":"project:<id>","event":"notification.queued|running|succeeded|failed","data":{"job_id","task_id","project_id","recipient_id","kind":"task_assigned","status","attempt","max_attempts","error","at"}}`.
+
+Notification jobs: only Assign Task creates one. Normal sequence is
+`task.assigned`, then `notification.queued`, `running`, `succeeded` (attempt 1).
+A failed attempt with retries left sends a new `queued` with `attempt` 2 and an
+`error` code (delays 1s, 5s, 15s; 6 attempts total with the default
+`NOTIFICATION_RETRY_MAX=5`); after the last attempt the frame is
+`notification.failed`. Order frames by `data.at` and `attempt`, since they can
+arrive out of order with several realtime replicas. For a demo, set
+`NOTIFICATION_FAIL_FIRST=N` in `env/notification-worker.env` and restart the
+worker: N=1 shows one retry then success, N=99 shows retries then failed. Demo
+and test only; never set it in a deployed environment. Frame examples in the
+request's Docs tab are illustrative, not copied from a run.
 
 ## Endpoints
 
-| Method | Path | Body | Success |
-|--------|------|------|---------|
-| POST | `/auth/register` | `{ email, name, password }` | `{ token, user }` |
+| Method | Path | Body | Success `data` |
+|--------|------|------|----------------|
+| POST | `/auth/register` | `{ email, name, password }` | `{ token, user { id, email, name } }` |
 | POST | `/auth/login` | `{ email, password }` | `{ token, user }` |
-| POST | `/auth/verify` | `{ token }` | `{ valid, user_id }` |
+| POST | `/auth/verify` | `{ token }` | `{ valid, user_id }` (invalid token: 200, `valid: false`) |
 | GET | `/users/:id` | — | `{ id, email, name }` |
+| POST | `/projects` | `{ name, owner_id }` | `{ id, name, owner_id }` |
+| POST | `/projects/:project_id/tasks` | `{ title, description?, created_by }` | task |
+| GET | `/projects/:project_id/tasks?first=&after=` | — | `[task]` + `meta`, `links` |
+| PATCH | `/tasks/:id` | `{ title, description?, status, updated_by }` | task |
+| POST | `/tasks/:id/assign` | `{ assignee_id, assigned_by }` | task |
+| GET | `{{realtimeUrl}}/health` (realtime-service) | — | plain text `ok` |
+| WS | `{{realtimeUrl}}/ws?project_id=<uuid>` (realtime-service, Bearer token) | none (push-only) | presence, task_event and notification_event JSON frames (manual, see Realtime) |
 
-## Saved examples (Postman-style)
+A task is `{ id, project_id, title, description, status, assignee_id }`;
+`status` is `todo`, `in_progress` or `done`.
 
-Each main request (Auth/Users) carries **saved request/response examples** — open
-a request and use the **Examples** dropdown (top-right) to see them:
+Envelope: single-resource routes return `{ data, error, requestId }`, with
+`error { status, message }` and `data: null` on failure. The list route returns
+`{ data, meta, links, requestId }` (no `error` key). Errors from the gRPC
+backends map to 400 `INVALID_ARGUMENT`, 401 `UNAUTHENTICATED`, 404 `NOT_FOUND`,
+409 `ALREADY_EXISTS`, 503 `UNAVAILABLE`. A missing or mistyped JSON field gives
+422 and a missing `content-type: application/json` gives 415; both are plain
+text, not the envelope.
+
+`PATCH /tasks/:id` is a full update: an omitted `description` is stored as ""
+and overwrites the existing one.
+
+## Saved examples
+
+Open a request and use the **Examples** dropdown. All bodies come from a real
+run against `make stack`; ids are from a local database and tokens are
+truncated.
 
 | Request | Examples |
 |---------|----------|
-| Register | Success (200) · Duplicate Email (409) |
-| Login | Success (200) · Wrong Password (401) |
-| Verify Token | Valid (200) · Invalid (200, `valid:false`) |
-| Get User | Found (200) · Not Found (404) |
+| Register | Success 200 · Duplicate Email 409 · Empty Fields 400 · Missing Password 422 |
+| Login | Success 200 · Wrong Password 401 · Missing Password 422 |
+| Verify Token | Valid 200 · Invalid 200 (`valid: false`) · Missing Token 422 |
+| Get User | Found 200 · Invalid Id 400 · Not Found 404 |
+| Create Project | Success 200 · Invalid Owner Id 400 · Empty Name 400 · Missing Owner 422 |
+| Create Task | Success 200 · Invalid Project Id 400 · Unknown Project 400 · Empty Title 400 · Invalid Created By 400 · Missing Created By 422 |
+| List Tasks | Page 1 200 · Unknown Project 200 (empty) · Invalid Project Id 400 · Invalid First 400 |
+| List Tasks - Next Page | Last Page 200 · Invalid Cursor 400 |
+| Update Task | Success 200 · Invalid Status 400 · Invalid Task Id 400 · Not Found 404 · Missing Status 422 |
+| Assign Task | Success 200 · Invalid Task Id 400 · Invalid Assignee 400 · Not Found 404 · Missing Assigned By 422 |
 
-## Error cases (`Errors/`)
+## Known API bugs
 
-| Request | Expected |
-|---------|----------|
-| Register - Duplicate Email | 409 Conflict |
-| Register - Missing Password | 400 Bad Request |
-| Login - Wrong Password | 401 Unauthorized |
-| Verify Token - Invalid | 200 `{ valid: false }` |
-| Get User - Not Found | 404 Not Found |
-| Get User - Invalid Id | 400 Bad Request |
+The examples show what the API returns today, bugs included. Details are in
+each request's **Docs** tab.
+
+- Realtime presence is never refreshed after
+  `PRESENCE_TTL_SECS`, and a slow client silently misses messages (more than 128 behind).
+- No route authenticates the caller. User ids (`owner_id`, `created_by`,
+  `updated_by`, `assigned_by`) come from the request body, so any client can
+  act as any user, and project access is not checked.
+- `assignee_id` comes back "" from Update Task and List Tasks after the task
+  was assigned; only the Assign Task response shows it.
+- Reassigning a task to a different user keeps the old assignment row.
+- `links.next` does not URL-encode the cursor. Cursors are URL-safe base64
+  today, so the links work, but nothing guarantees it.

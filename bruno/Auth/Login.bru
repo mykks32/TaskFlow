@@ -12,16 +12,51 @@ post {
 
 body:json {
   {
-    "email": "alice@example.com",
+    "email": "{{email}}",
     "password": "secret123"
   }
 }
 
+assert {
+  res.status: eq 200
+  res.body.error: isNull
+  res.body.requestId: isString
+  res.body.data.token: isString
+  res.body.data.user.id: eq {{userId}}
+}
+
 script:post-response {
   if (res.body && res.body.data && res.body.data.token) {
-    bru.setEnvVar("token", res.body.data.token);
-    if (res.body.data.user) bru.setEnvVar("userId", res.body.data.user.id);
+    bru.setVar("token", res.body.data.token);
+    if (res.body.data.user) bru.setVar("userId", res.body.data.user.id);
   }
+}
+
+tests {
+  test("requestId matches the x-request-id header", function () {
+    expect(res.getBody().requestId).to.equal(res.getHeader("x-request-id"));
+  });
+
+  test("logs in the user registered by Register", function () {
+    expect(res.getBody().data.user.email).to.equal(bru.getVar("email"));
+  });
+}
+
+docs {
+  `POST /auth/login` exchanges email and password for a JWT.
+
+  Body (required): `email`, `password`. Uses the runtime `email` set by Register,
+  so run Register first (or replace `{{email}}` with a registered address).
+  Success: same shape as Register; stores `token` and `userId`.
+
+  Errors:
+  - 401 UNAUTHENTICATED "invalid credentials": wrong password, unknown email,
+    or empty fields (no 400 here).
+  - 422 (text/plain): a field is missing.
+  - 503 UNAVAILABLE: user-service unreachable.
+
+  422 (missing/mistyped JSON field) and 415 (no `content-type: application/json`)
+  come from the gateway's JSON extractor as text/plain, not the JSON envelope.
 }
 
 settings {
@@ -38,7 +73,7 @@ example {
     mode: json
     body:json: {
       {
-        "email": "alice@example.com",
+        "email": "alice+1798124126@example.com",
         "password": "secret123"
       }
     }
@@ -60,10 +95,10 @@ example {
       content: '''
         {
           "data": {
-            "token": "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiI0NjA1ZTkyNCJ9.sig",
+            "token": "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJzdWIiOi...truncated",
             "user": {
-              "id": "4605e924-bc8a-40d1-ae40-879b0ce1bcfa",
-              "email": "alice@example.com",
+              "email": "alice+1798124126@example.com",
+              "id": "6b8357cf-f3ce-4573-ac09-03d95afe5232",
               "name": "Alice"
             }
           },
@@ -77,7 +112,7 @@ example {
 
 example {
   name: Wrong Password
-  description: Invalid email or password
+  description: 401 - invalid email or password
 
   request: {
     url: http://localhost:8080/auth/login
@@ -85,8 +120,8 @@ example {
     mode: json
     body:json: {
       {
-        "email": "alice@example.com",
-        "password": "not-the-right-password"
+        "email": "alice+1798124126@example.com",
+        "password": "wrong"
       }
     }
   }
@@ -94,7 +129,7 @@ example {
   response: {
     headers: {
       content-type: application/json
-      x-request-id: 8d0b2e15-3c7f-4b2e-8a6d-2f3e4d5c6b71
+      x-request-id: e171172b-711a-489e-b261-d0d05e2ef270
     }
 
     status: {
@@ -108,11 +143,46 @@ example {
         {
           "data": null,
           "error": {
-            "status": "UNAUTHENTICATED",
-            "message": "invalid credentials"
+            "message": "invalid credentials",
+            "status": "UNAUTHENTICATED"
           },
-          "requestId": "8d0b2e15-3c7f-4b2e-8a6d-2f3e4d5c6b71"
+          "requestId": "e171172b-711a-489e-b261-d0d05e2ef270"
         }
+      '''
+    }
+  }
+}
+
+example {
+  name: Missing Password
+  description: 422 - field missing (text/plain, no envelope)
+
+  request: {
+    url: http://localhost:8080/auth/login
+    method: post
+    mode: json
+    body:json: {
+      {
+        "email": "alice+1798124126@example.com"
+      }
+    }
+  }
+
+  response: {
+    headers: {
+      content-type: text/plain; charset=utf-8
+      x-request-id: 143527e7-3805-4153-b067-ae2a333cc291
+    }
+
+    status: {
+      code: 422
+      text: Unprocessable Entity
+    }
+
+    body: {
+      type: text
+      content: '''
+        Failed to deserialize the JSON body into the target type: missing field `password` at line 3 column 1
       '''
     }
   }

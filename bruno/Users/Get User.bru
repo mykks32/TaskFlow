@@ -10,6 +10,38 @@ get {
   auth: none
 }
 
+assert {
+  res.status: eq 200
+  res.body.error: isNull
+  res.body.requestId: isString
+  res.body.data.id: eq {{userId}}
+  res.body.data.email: eq {{email}}
+}
+
+tests {
+  test("requestId matches the x-request-id header", function () {
+    expect(res.getBody().requestId).to.equal(res.getHeader("x-request-id"));
+  });
+
+  test("never exposes a password field", function () {
+    expect(res.getBody().data).to.have.all.keys("id", "email", "name");
+  });
+}
+
+docs {
+  `GET /users/:id` fetches a user from user-service. Uses the `userId` saved by
+  Register/Login.
+
+  Success: `data { id, email, name }` (no password hash).
+
+  Errors:
+  - 400 INVALID_ARGUMENT "invalid user id": id is not a UUID.
+  - 404 NOT_FOUND: no user with that id.
+  - 503 UNAVAILABLE: user-service unreachable.
+
+  Known gap: no authentication, so anyone can look up any user's email by id.
+}
+
 settings {
   encodeUrl: true
 }
@@ -19,7 +51,7 @@ example {
   description: An existing user id
 
   request: {
-    url: http://localhost:8080/users/4605e924-bc8a-40d1-ae40-879b0ce1bcfa
+    url: http://localhost:8080/users/6b8357cf-f3ce-4573-ac09-03d95afe5232
     method: get
     mode: none
   }
@@ -27,7 +59,7 @@ example {
   response: {
     headers: {
       content-type: application/json
-      x-request-id: b1a3e548-6f0c-4e51-bd90-5c6d7e8f9a04
+      x-request-id: beb95f19-fdf8-420e-88fa-81fddcbfe9cd
     }
 
     status: {
@@ -40,12 +72,49 @@ example {
       content: '''
         {
           "data": {
-            "id": "4605e924-bc8a-40d1-ae40-879b0ce1bcfa",
-            "email": "alice@example.com",
+            "email": "alice+1798124126@example.com",
+            "id": "6b8357cf-f3ce-4573-ac09-03d95afe5232",
             "name": "Alice"
           },
           "error": null,
-          "requestId": "b1a3e548-6f0c-4e51-bd90-5c6d7e8f9a04"
+          "requestId": "beb95f19-fdf8-420e-88fa-81fddcbfe9cd"
+        }
+      '''
+    }
+  }
+}
+
+example {
+  name: Invalid Id
+  description: 400 - the id is not a UUID
+
+  request: {
+    url: http://localhost:8080/users/abc
+    method: get
+    mode: none
+  }
+
+  response: {
+    headers: {
+      content-type: application/json
+      x-request-id: 35868824-5f35-4401-bb77-134a2cd33d57
+    }
+
+    status: {
+      code: 400
+      text: Bad Request
+    }
+
+    body: {
+      type: json
+      content: '''
+        {
+          "data": null,
+          "error": {
+            "message": "invalid argument: invalid user id",
+            "status": "INVALID_ARGUMENT"
+          },
+          "requestId": "35868824-5f35-4401-bb77-134a2cd33d57"
         }
       '''
     }
@@ -54,7 +123,7 @@ example {
 
 example {
   name: Not Found
-  description: A well-formed UUID that does not exist
+  description: 404 - a well-formed UUID that does not exist
 
   request: {
     url: http://localhost:8080/users/00000000-0000-0000-0000-000000000000
@@ -65,7 +134,7 @@ example {
   response: {
     headers: {
       content-type: application/json
-      x-request-id: c2b4f659-7a1d-4f62-ce01-6d7e8f9a0b15
+      x-request-id: 4c5320da-2f5b-415d-9418-0b2cb17ebd2c
     }
 
     status: {
@@ -79,10 +148,10 @@ example {
         {
           "data": null,
           "error": {
-            "status": "NOT_FOUND",
-            "message": "user not found"
+            "message": "user not found",
+            "status": "NOT_FOUND"
           },
-          "requestId": "c2b4f659-7a1d-4f62-ce01-6d7e8f9a0b15"
+          "requestId": "4c5320da-2f5b-415d-9418-0b2cb17ebd2c"
         }
       '''
     }

@@ -14,10 +14,73 @@ params:query {
   first: 2
 }
 
+assert {
+  res.status: eq 200
+  res.body.requestId: isString
+  res.body.data: isArray
+  res.body.meta.hasNextPage: isBoolean
+  res.body.meta.hasPreviousPage: eq false
+  res.body.links.self: isString
+}
+
 script:post-response {
   if (res.body && res.body.meta && res.body.meta.endCursor) {
-    bru.setEnvVar("afterCursor", res.body.meta.endCursor);
+    bru.setVar("afterCursor", res.body.meta.endCursor);
   }
+}
+
+tests {
+  test("requestId matches the x-request-id header", function () {
+    expect(res.getBody().requestId).to.equal(res.getHeader("x-request-id"));
+  });
+
+  test("no error on success", function () {
+    expect(res.getBody().error == null).to.equal(true);
+  });
+
+  test("returns at most `first` tasks of this project", function () {
+    const body = res.getBody();
+    expect(body.data.length).to.be.within(1, 2);
+    body.data.forEach((t) => expect(t.project_id).to.equal(bru.getVar("projectId")));
+  });
+
+  test("links.next is set exactly when hasNextPage is true", function () {
+    const body = res.getBody();
+    if (body.meta.hasNextPage) expect(body.links.next).to.be.a("string");
+    else expect(body.links.next).to.equal(null);
+  });
+}
+
+docs {
+  `GET /projects/:project_id/tasks` returns one page of a project's tasks,
+  oldest first. Stores `meta.endCursor` as `afterCursor` for the next request.
+
+  Query: `first` (page size; absent or 0 means 20, max 100), `after` (a cursor
+  from a previous `meta.endCursor`).
+
+  Errors:
+  - 400 INVALID_ARGUMENT (JSON): project id is not a UUID, or `after` is not a
+    valid cursor.
+  - 400 (text/plain, no envelope): `first` is not a non-negative integer.
+  - 503 UNAVAILABLE: task-service unreachable.
+  An unknown (well-formed) project id returns 200 with an empty page, while
+  Create Task on the same id returns 400 "project does not exist".
+
+  Envelope: `{ data: [...], meta, links, requestId }`. Unlike the other routes
+  there is no `error` key on success. `meta { hasNextPage, hasPreviousPage,
+  startCursor, endCursor }` (cursors null when the page is empty);
+  `links { self, previous, next }`, where `previous` is always null and `next`
+  is set only when `hasNextPage` is true.
+
+  Known bug: `links.next` puts the cursor into the URL without URL-encoding it.
+  Today's cursors are URL-safe unpadded base64 (only `A-Z a-z 0-9 - _`), so the
+  links work, but they would break if the cursor format ever changed. Sending
+  `meta.endCursor` as `after` (as this collection does) is the safer path.
+
+  Known bug: `assignee_id` comes back "" from Update Task and List Tasks even
+  after the task was assigned; only the Assign Task response shows it.
+
+  Known gap: no route authenticates the caller. Anyone who knows a project id can list its tasks.
 }
 
 settings {
@@ -26,10 +89,10 @@ settings {
 
 example {
   name: Page 1
-  description: Cursor-paginated list ({ data, meta, links })
+  description: First page of three tasks; hasNextPage true
 
   request: {
-    url: http://localhost:8080/projects/0b94986b-dfc0-46c0-82bf-c8005a24192a/tasks?first=2
+    url: http://localhost:8080/projects/eb5c50b9-6c33-4bec-b458-1e545989e9ea/tasks?first=2
     method: get
     mode: none
   }
@@ -37,6 +100,7 @@ example {
   response: {
     headers: {
       content-type: application/json
+      x-request-id: fefd5f2b-5e8b-41a0-9b81-06c66f4cb036
     }
 
     status: {
@@ -49,22 +113,147 @@ example {
       content: '''
         {
           "data": [
-            { "id": "70fc8938", "project_id": "0b94986b", "title": "T1", "description": "", "status": "todo", "assignee_id": "" },
-            { "id": "f32cb355", "project_id": "0b94986b", "title": "T2", "description": "", "status": "todo", "assignee_id": "" }
+            {
+              "assignee_id": "",
+              "description": "",
+              "id": "12f12363-2c6e-415d-acd1-1eb821739a54",
+              "project_id": "eb5c50b9-6c33-4bec-b458-1e545989e9ea",
+              "status": "todo",
+              "title": "Write the spec"
+            },
+            {
+              "assignee_id": "",
+              "description": "",
+              "id": "3c7b6ab7-fe0d-4688-b03e-410ce2da38fa",
+              "project_id": "eb5c50b9-6c33-4bec-b458-1e545989e9ea",
+              "status": "todo",
+              "title": "Write the tests"
+            }
           ],
+          "links": {
+            "next": "/projects/eb5c50b9-6c33-4bec-b458-1e545989e9ea/tasks?first=2&after=MjAyNi0xMi0yNFQxNTowMDoxNi4yMzM5ODIrMDA6MDB8M2M3YjZhYjctZmUwZC00Njg4LWIwM2UtNDEwY2UyZGEzOGZh",
+            "previous": null,
+            "self": "/projects/eb5c50b9-6c33-4bec-b458-1e545989e9ea/tasks?first=2"
+          },
           "meta": {
+            "endCursor": "MjAyNi0xMi0yNFQxNTowMDoxNi4yMzM5ODIrMDA6MDB8M2M3YjZhYjctZmUwZC00Njg4LWIwM2UtNDEwY2UyZGEzOGZh",
             "hasNextPage": true,
             "hasPreviousPage": false,
-            "startCursor": "MjAyNi0xMi0xM1QxNDo1NToyNi44Nj...",
-            "endCursor": "MjAyNi0xMi0xM1QxNDo1NToyNi44OD..."
+            "startCursor": "MjAyNi0xMi0yNFQxNTowMDoxNi4yMDcwNDArMDA6MDB8MTJmMTIzNjMtMmM2ZS00MTVkLWFjZDEtMWViODIxNzM5YTU0"
           },
-          "links": {
-            "self": "/projects/0b94986b/tasks?first=2",
-            "previous": null,
-            "next": "/projects/0b94986b/tasks?first=2&after=MjAyNi..."
-          },
-          "requestId": "b1486caf-8726-4878-b3c4-ab33e461d239"
+          "requestId": "fefd5f2b-5e8b-41a0-9b81-06c66f4cb036"
         }
+      '''
+    }
+  }
+}
+
+example {
+  name: Unknown Project
+  description: 200 - a well-formed id with no tasks gives an empty page
+
+  request: {
+    url: http://localhost:8080/projects/00000000-0000-0000-0000-000000000000/tasks
+    method: get
+    mode: none
+  }
+
+  response: {
+    headers: {
+      content-type: application/json
+      x-request-id: 393556e0-d850-438b-ae7b-998678e95bcf
+    }
+
+    status: {
+      code: 200
+      text: OK
+    }
+
+    body: {
+      type: json
+      content: '''
+        {
+          "data": [],
+          "links": {
+            "next": null,
+            "previous": null,
+            "self": "/projects/00000000-0000-0000-0000-000000000000/tasks"
+          },
+          "meta": {
+            "endCursor": null,
+            "hasNextPage": false,
+            "hasPreviousPage": false,
+            "startCursor": null
+          },
+          "requestId": "393556e0-d850-438b-ae7b-998678e95bcf"
+        }
+      '''
+    }
+  }
+}
+
+example {
+  name: Invalid Project Id
+  description: 400 - project id is not a UUID
+
+  request: {
+    url: http://localhost:8080/projects/abc/tasks
+    method: get
+    mode: none
+  }
+
+  response: {
+    headers: {
+      content-type: application/json
+      x-request-id: 80c230ab-7b8e-4003-aaed-0032314496c2
+    }
+
+    status: {
+      code: 400
+      text: Bad Request
+    }
+
+    body: {
+      type: json
+      content: '''
+        {
+          "data": null,
+          "error": {
+            "message": "invalid argument: invalid project_id",
+            "status": "INVALID_ARGUMENT"
+          },
+          "requestId": "80c230ab-7b8e-4003-aaed-0032314496c2"
+        }
+      '''
+    }
+  }
+}
+
+example {
+  name: Invalid First
+  description: 400 - first is not a non-negative integer (text/plain)
+
+  request: {
+    url: http://localhost:8080/projects/4205e625-197f-4876-87b5-8115ba519160/tasks?first=-1
+    method: get
+    mode: none
+  }
+
+  response: {
+    headers: {
+      content-type: text/plain; charset=utf-8
+      x-request-id: 0dd17ec8-6b66-4089-9e01-c24c1e72dc51
+    }
+
+    status: {
+      code: 400
+      text: Bad Request
+    }
+
+    body: {
+      type: text
+      content: '''
+        Failed to deserialize query string: invalid digit found in string
       '''
     }
   }

@@ -17,8 +17,47 @@ body:json {
   }
 }
 
+assert {
+  res.status: eq 200
+  res.body.error: isNull
+  res.body.requestId: isString
+  res.body.data.id: eq {{taskId}}
+  res.body.data.assignee_id: eq {{userId}}
+}
+
+tests {
+  test("requestId matches the x-request-id header", function () {
+    expect(res.getBody().requestId).to.equal(res.getHeader("x-request-id"));
+  });
+}
+
 docs {
-  Assigns the task to a user (idempotent). Publishes a TaskAssigned event.
+  `POST /tasks/:id/assign` assigns a task to a user. Publishes a `TaskAssigned`
+  event. Repeating the same assignment is idempotent (200, same body).
+
+  Body (required): `assignee_id`, `assigned_by` (UUIDs).
+  Success: the task, with `assignee_id` set.
+
+  Errors:
+  - 400 INVALID_ARGUMENT: task id or `assignee_id` is not a UUID.
+  - 404 NOT_FOUND: no task with that id.
+  - 422 (text/plain): a field is missing.
+  - 503 UNAVAILABLE: task-service unreachable.
+
+  422 (missing/mistyped JSON field) and 415 (no `content-type: application/json`)
+  come from the gateway's JSON extractor as text/plain, not the JSON envelope.
+
+  Known bugs:
+  - Reassigning to a different user keeps the old assignment row, so a task can
+    end up with several assignees in the database.
+  - `assignee_id` is only shown here; Update Task and List Tasks return "" for
+    the same task afterwards.
+  - `assignee_id` is not checked against user-service: a UUID of a user that
+    does not exist (e.g. all zeros) is accepted.
+
+  Known gap: no route authenticates the caller. Ids such as owner_id,
+  created_by, updated_by and assigned_by are taken from the request body as-is,
+  so any client can act as any user.
 }
 
 settings {
@@ -30,13 +69,13 @@ example {
   description: Assigns the task; publishes TaskAssigned
 
   request: {
-    url: http://localhost:8080/tasks/70fc8938-192d-48da-aaba-52f26204e4d7/assign
+    url: http://localhost:8080/tasks/32d8ecbe-25f0-41f8-aa83-1f57b19bb4c3/assign
     method: post
     mode: json
     body:json: {
       {
-        "assignee_id": "07901cd4-89fd-4c14-803e-506c95db0d3b",
-        "assigned_by": "11111111-1111-1111-1111-111111111111"
+        "assignee_id": "883138f3-29b5-460b-9f8d-a24ac18c854f",
+        "assigned_by": "6b8357cf-f3ce-4573-ac09-03d95afe5232"
       }
     }
   }
@@ -44,6 +83,7 @@ example {
   response: {
     headers: {
       content-type: application/json
+      x-request-id: 87256af2-a858-40b6-b04d-654d87ae21f6
     }
 
     status: {
@@ -56,16 +96,180 @@ example {
       content: '''
         {
           "data": {
-            "id": "70fc8938-192d-48da-aaba-52f26204e4d7",
-            "project_id": "0b94986b-dfc0-46c0-82bf-c8005a24192a",
-            "title": "Write the spec (v2)",
+            "assignee_id": "883138f3-29b5-460b-9f8d-a24ac18c854f",
             "description": "Reviewed draft",
+            "id": "32d8ecbe-25f0-41f8-aa83-1f57b19bb4c3",
+            "project_id": "4205e625-197f-4876-87b5-8115ba519160",
             "status": "in_progress",
-            "assignee_id": "07901cd4-89fd-4c14-803e-506c95db0d3b"
+            "title": "Write the spec (v2)"
           },
           "error": null,
-          "requestId": "9e1c3f26-4d8a-4c3f-9b7e-3a4b5c6d7e82"
+          "requestId": "87256af2-a858-40b6-b04d-654d87ae21f6"
         }
+      '''
+    }
+  }
+}
+
+example {
+  name: Invalid Task Id
+  description: 400 - task id is not a UUID
+
+  request: {
+    url: http://localhost:8080/tasks/abc/assign
+    method: post
+    mode: json
+    body:json: {
+      {
+        "assignee_id": "883138f3-29b5-460b-9f8d-a24ac18c854f",
+        "assigned_by": "6b8357cf-f3ce-4573-ac09-03d95afe5232"
+      }
+    }
+  }
+
+  response: {
+    headers: {
+      content-type: application/json
+      x-request-id: 128319ec-2f90-4874-95c3-eb7fa986b82f
+    }
+
+    status: {
+      code: 400
+      text: Bad Request
+    }
+
+    body: {
+      type: json
+      content: '''
+        {
+          "data": null,
+          "error": {
+            "message": "invalid argument: invalid task id",
+            "status": "INVALID_ARGUMENT"
+          },
+          "requestId": "128319ec-2f90-4874-95c3-eb7fa986b82f"
+        }
+      '''
+    }
+  }
+}
+
+example {
+  name: Invalid Assignee
+  description: 400 - assignee_id is not a UUID
+
+  request: {
+    url: http://localhost:8080/tasks/32d8ecbe-25f0-41f8-aa83-1f57b19bb4c3/assign
+    method: post
+    mode: json
+    body:json: {
+      {
+        "assignee_id": "abc",
+        "assigned_by": "6b8357cf-f3ce-4573-ac09-03d95afe5232"
+      }
+    }
+  }
+
+  response: {
+    headers: {
+      content-type: application/json
+      x-request-id: 4767f6c7-e14d-4f3f-b0d7-fbb1a94efb82
+    }
+
+    status: {
+      code: 400
+      text: Bad Request
+    }
+
+    body: {
+      type: json
+      content: '''
+        {
+          "data": null,
+          "error": {
+            "message": "invalid argument: invalid assignee_id",
+            "status": "INVALID_ARGUMENT"
+          },
+          "requestId": "4767f6c7-e14d-4f3f-b0d7-fbb1a94efb82"
+        }
+      '''
+    }
+  }
+}
+
+example {
+  name: Not Found
+  description: 404 - no task with that id
+
+  request: {
+    url: http://localhost:8080/tasks/00000000-0000-0000-0000-000000000000/assign
+    method: post
+    mode: json
+    body:json: {
+      {
+        "assignee_id": "883138f3-29b5-460b-9f8d-a24ac18c854f",
+        "assigned_by": "6b8357cf-f3ce-4573-ac09-03d95afe5232"
+      }
+    }
+  }
+
+  response: {
+    headers: {
+      content-type: application/json
+      x-request-id: 83ffe875-e11c-44f9-bd5c-049375720fb3
+    }
+
+    status: {
+      code: 404
+      text: Not Found
+    }
+
+    body: {
+      type: json
+      content: '''
+        {
+          "data": null,
+          "error": {
+            "message": "not found",
+            "status": "NOT_FOUND"
+          },
+          "requestId": "83ffe875-e11c-44f9-bd5c-049375720fb3"
+        }
+      '''
+    }
+  }
+}
+
+example {
+  name: Missing Assigned By
+  description: 422 - field missing (text/plain, no envelope)
+
+  request: {
+    url: http://localhost:8080/tasks/32d8ecbe-25f0-41f8-aa83-1f57b19bb4c3/assign
+    method: post
+    mode: json
+    body:json: {
+      {
+        "assignee_id": "883138f3-29b5-460b-9f8d-a24ac18c854f"
+      }
+    }
+  }
+
+  response: {
+    headers: {
+      content-type: text/plain; charset=utf-8
+      x-request-id: 5d08cfc0-6b70-4434-9634-e65b08a80a8c
+    }
+
+    status: {
+      code: 422
+      text: Unprocessable Entity
+    }
+
+    body: {
+      type: text
+      content: '''
+        Failed to deserialize the JSON body into the target type: missing field `assigned_by` at line 3 column 1
       '''
     }
   }

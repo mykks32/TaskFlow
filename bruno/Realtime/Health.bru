@@ -1,0 +1,29 @@
+meta {
+  name: Health
+  type: http
+  seq: 1
+}
+
+get {
+  url: http://{{realtimeUrl}}/health
+  body: none
+  auth: none
+}
+
+assert {
+  res.status: eq 200
+  res.body: eq ok
+}
+
+docs {
+  `GET /health` on the realtime-service (port `REALTIME_SERVICE_PORT`, default 8082).
+  Liveness probe: always returns the plain text `ok` (no JSON envelope, no
+  `requestId`; the envelope belongs to the api-gateway only).
+
+  The realtime-service is not behind the api-gateway. Clients talk to it
+  directly, so it has its own `realtimeUrl` variable (host and port, no scheme).
+}
+
+settings {
+  encodeUrl: true
+}

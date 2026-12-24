@@ -12,17 +12,64 @@ post {
 
 body:json {
   {
-    "email": "alice@example.com",
+    "email": "{{email}}",
     "name": "Alice",
     "password": "secret123"
   }
 }
 
+assert {
+  res.status: eq 200
+  res.body.error: isNull
+  res.body.requestId: isString
+  res.body.data.token: isString
+  res.body.data.user.id: isString
+}
+
+script:pre-request {
+  // A fresh email per run so the collection can be re-run without a 409.
+  bru.setVar("email", `alice+${Date.now()}@example.com`);
+}
+
 script:post-response {
   if (res.body && res.body.data && res.body.data.token) {
-    bru.setEnvVar("token", res.body.data.token);
-    if (res.body.data.user) bru.setEnvVar("userId", res.body.data.user.id);
+    bru.setVar("token", res.body.data.token);
+    if (res.body.data.user) bru.setVar("userId", res.body.data.user.id);
   }
+}
+
+tests {
+  test("requestId matches the x-request-id header", function () {
+    expect(res.getBody().requestId).to.equal(res.getHeader("x-request-id"));
+  });
+
+  test("returns the registered user without the password", function () {
+    const user = res.getBody().data.user;
+    expect(user.email).to.equal(bru.getVar("email"));
+    expect(user.name).to.equal("Alice");
+    expect(user).to.not.have.property("password");
+  });
+}
+
+docs {
+  `POST /auth/register` creates a user in user-service and returns a JWT.
+
+  Body (all required): `email`, `name`, `password`.
+  Success: `data.token` and `data.user { id, email, name }`. The post-response
+  script stores `token` and `userId` for later requests. The pre-request script
+  sets a unique runtime `email` (`alice+<timestamp>@example.com`) that Login reuses.
+
+  Errors:
+  - 409 ALREADY_EXISTS: email already registered.
+  - 400 INVALID_ARGUMENT: empty email or password.
+  - 422 (text/plain): a field is missing.
+  - 503 UNAVAILABLE: user-service unreachable.
+
+  422 (missing/mistyped JSON field) and 415 (no `content-type: application/json`)
+  come from the gateway's JSON extractor as text/plain, not the JSON envelope.
+
+  Known gap: user-service does not validate email format or password length
+  ("notanemail" with password "1" registers fine).
 }
 
 settings {
@@ -39,7 +86,7 @@ example {
     mode: json
     body:json: {
       {
-        "email": "alice@example.com",
+        "email": "alice+1798124126@example.com",
         "name": "Alice",
         "password": "secret123"
       }
@@ -49,7 +96,7 @@ example {
   response: {
     headers: {
       content-type: application/json
-      x-request-id: 18bac056-2fc7-4bee-8986-cac9c7effccd
+      x-request-id: fec088a4-8e49-44c6-941f-73440c5eb1be
     }
 
     status: {
@@ -62,15 +109,15 @@ example {
       content: '''
         {
           "data": {
-            "token": "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiI0NjA1ZTkyNCJ9.sig",
+            "token": "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJzdWIiOi...truncated",
             "user": {
-              "id": "4605e924-bc8a-40d1-ae40-879b0ce1bcfa",
-              "email": "alice@example.com",
+              "email": "alice+1798124126@example.com",
+              "id": "6b8357cf-f3ce-4573-ac09-03d95afe5232",
               "name": "Alice"
             }
           },
           "error": null,
-          "requestId": "18bac056-2fc7-4bee-8986-cac9c7effccd"
+          "requestId": "fec088a4-8e49-44c6-941f-73440c5eb1be"
         }
       '''
     }
@@ -79,7 +126,7 @@ example {
 
 example {
   name: Duplicate Email
-  description: The email is already registered
+  description: 409 - the email is already registered
 
   request: {
     url: http://localhost:8080/auth/register
@@ -87,7 +134,7 @@ example {
     mode: json
     body:json: {
       {
-        "email": "alice@example.com",
+        "email": "alice+1798124126@example.com",
         "name": "Alice",
         "password": "secret123"
       }
@@ -97,7 +144,7 @@ example {
   response: {
     headers: {
       content-type: application/json
-      x-request-id: ebd6e2bf-897e-49f0-a2d3-d9d339fdf4c2
+      x-request-id: d9838c9a-ab28-45e3-9211-cc29b8a44562
     }
 
     status: {
@@ -111,11 +158,91 @@ example {
         {
           "data": null,
           "error": {
-            "status": "ALREADY_EXISTS",
-            "message": "email already registered"
+            "message": "email already registered",
+            "status": "ALREADY_EXISTS"
           },
-          "requestId": "ebd6e2bf-897e-49f0-a2d3-d9d339fdf4c2"
+          "requestId": "d9838c9a-ab28-45e3-9211-cc29b8a44562"
         }
+      '''
+    }
+  }
+}
+
+example {
+  name: Empty Fields
+  description: 400 - email and password are empty
+
+  request: {
+    url: http://localhost:8080/auth/register
+    method: post
+    mode: json
+    body:json: {
+      {
+        "email": "",
+        "name": "",
+        "password": ""
+      }
+    }
+  }
+
+  response: {
+    headers: {
+      content-type: application/json
+      x-request-id: 66dd73b1-067d-40ba-ada8-c8c217f424fc
+    }
+
+    status: {
+      code: 400
+      text: Bad Request
+    }
+
+    body: {
+      type: json
+      content: '''
+        {
+          "data": null,
+          "error": {
+            "message": "invalid argument: email and password are required",
+            "status": "INVALID_ARGUMENT"
+          },
+          "requestId": "66dd73b1-067d-40ba-ada8-c8c217f424fc"
+        }
+      '''
+    }
+  }
+}
+
+example {
+  name: Missing Password
+  description: 422 - field missing (text/plain, no envelope)
+
+  request: {
+    url: http://localhost:8080/auth/register
+    method: post
+    mode: json
+    body:json: {
+      {
+        "email": "alice+1798124126@example.com",
+        "name": "Alice"
+      }
+    }
+  }
+
+  response: {
+    headers: {
+      content-type: text/plain; charset=utf-8
+      x-request-id: 967ffd8d-24d3-40bf-8a3e-865b20ad64ca
+    }
+
+    status: {
+      code: 422
+      text: Unprocessable Entity
+    }
+
+    body: {
+      type: text
+      content: '''
+        Failed to deserialize the JSON body into the target type: missing field `password` at line 4 column 1
       '''
     }
   }
