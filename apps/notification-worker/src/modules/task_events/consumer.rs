@@ -1,96 +1,81 @@
-//! RabbitMQ consumer — binds a durable queue to the task-events exchange and
-//! dispatches each message to the NotificationService, with bounded retries.
+//! RabbitMQ consumer for the planner: a durable queue bound to `task.#` only.
 
-use std::time::Duration;
-
-use futures_util::StreamExt;
-use lapin::options::{
-    BasicAckOptions, BasicConsumeOptions, BasicNackOptions, ExchangeDeclareOptions,
-    QueueBindOptions, QueueDeclareOptions,
-};
+use lapin::options::{BasicConsumeOptions, BasicQosOptions, QueueBindOptions, QueueDeclareOptions};
 use lapin::types::FieldTable;
-use lapin::{Channel, ExchangeKind};
+use lapin::{Channel, Consumer};
+use tokio::sync::watch;
 
-use crate::modules::notifications::NotificationService;
+use crate::common::consume;
+use crate::modules::jobs::topology::scoped_args;
+use crate::modules::task_events::service::PlannerHandler;
+use crate::state::{AppState, WorkerConfig};
 
-const EXCHANGE: &str = "taskflow.events";
-const QUEUE: &str = "notifications.task-events";
+/// Binding pattern of the planner queue.
+///
+/// Must never match `notification.*`: the worker publishes those, so binding them here would
+/// feed its own status events back into the planner.
+pub const BIND_PATTERN: &str = "task.#";
+/// Unacked events in flight per consumer.
+const PREFETCH: u16 = 16;
 
-pub async fn run(
-    channel: Channel,
-    service: NotificationService,
-    retry_max: u32,
-) -> anyhow::Result<()> {
-    channel
-        .exchange_declare(
-            EXCHANGE,
-            ExchangeKind::Topic,
-            ExchangeDeclareOptions {
-                durable: true,
-                ..Default::default()
-            },
-            FieldTable::default(),
-        )
-        .await?;
+/// Declares the queue and its `task.#` binding, sets the prefetch and starts consuming.
+///
+/// The exchange is declared by `Broker::declare`, which must run first. When this returns the
+/// queue is bound and a consumer is registered.
+///
+/// # Errors
+///
+/// Fails on any broker error (declare, bind, qos, consume).
+pub async fn setup(channel: &Channel, cfg: &WorkerConfig) -> anyhow::Result<Consumer> {
+    let queue = cfg.task_events_queue();
     channel
         .queue_declare(
-            QUEUE,
+            &queue,
             QueueDeclareOptions {
                 durable: true,
                 ..Default::default()
             },
-            FieldTable::default(),
+            scoped_args(cfg, FieldTable::default()),
         )
         .await?;
     channel
         .queue_bind(
-            QUEUE,
-            EXCHANGE,
-            "task.#",
+            &queue,
+            &cfg.exchange,
+            BIND_PATTERN,
             QueueBindOptions::default(),
             FieldTable::default(),
         )
         .await?;
-
-    let mut consumer = channel
+    channel
+        .basic_qos(PREFETCH, BasicQosOptions::default())
+        .await?;
+    let consumer = channel
         .basic_consume(
-            QUEUE,
-            "notification-worker",
+            &queue,
+            "notification-worker-planner",
             BasicConsumeOptions::default(),
             FieldTable::default(),
         )
         .await?;
-    tracing::info!(queue = QUEUE, "consuming task events");
-
-    while let Some(delivery) = consumer.next().await {
-        let delivery = delivery?;
-        let routing_key = delivery.routing_key.as_str().to_owned();
-
-        let mut attempt = 0u32;
-        loop {
-            attempt += 1;
-            match service.handle(&routing_key, &delivery.data).await {
-                Ok(()) => {
-                    delivery.ack(BasicAckOptions::default()).await?;
-                    break;
-                }
-                Err(e) if attempt <= retry_max => {
-                    tracing::warn!(error = %e, routing_key = %routing_key, attempt, "handler failed; retrying");
-                    tokio::time::sleep(Duration::from_millis(500 * attempt as u64)).await;
-                }
-                Err(e) => {
-                    tracing::error!(error = %e, routing_key = %routing_key, "handler failed after retries; dropping");
-                    delivery
-                        .nack(BasicNackOptions {
-                            requeue: false,
-                            ..Default::default()
-                        })
-                        .await?;
-                    break;
-                }
-            }
-        }
-    }
-
-    Ok(())
+    tracing::info!(queue = %queue, "consuming task events");
+    Ok(consumer)
 }
+
+/// Processes task events until the stream ends or `stop` turns true; see [`consume::process`].
+///
+/// # Errors
+///
+/// Fails on any broker error or a consumer stream error.
+pub async fn process(
+    channel: &Channel,
+    consumer: Consumer,
+    state: AppState,
+    stop: watch::Receiver<bool>,
+) -> anyhow::Result<()> {
+    consume::process(channel, consumer, &PlannerHandler(state), stop).await
+}
+
+#[cfg(test)]
+#[path = "consumer_tests.rs"]
+mod tests;
