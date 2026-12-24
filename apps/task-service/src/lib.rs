@@ -58,8 +58,9 @@ pub async fn run() -> anyhow::Result<()> {
     .context("connecting publisher to RabbitMQ")?;
 
     // Composition root: wire repositories into services, then into the gRPC controller.
-    let projects = ProjectsService::new(ProjectsRepository::new(pool.clone()));
-    let tasks = TasksService::new(TasksRepository::new(pool), events);
+    let projects_repo = ProjectsRepository::new(pool.clone());
+    let projects = ProjectsService::new(projects_repo.clone());
+    let tasks = TasksService::new(TasksRepository::new(pool), projects_repo, events);
     let controller = TaskController::new(projects, tasks);
 
     // Listen on all interfaces so the container port can be published.

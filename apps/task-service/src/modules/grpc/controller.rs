@@ -50,7 +50,7 @@ fn task_to_pb(t: Task) -> PbTask {
 /// gRPC handlers; each unwraps the request and delegates to a service.
 #[tonic::async_trait]
 impl TaskService for TaskController {
-    /// Creates a project owned by `owner_id`. Empty name or bad owner id gives `INVALID_ARGUMENT`.
+    /// Creates a project owned by the caller (`owner_id`). Empty name or bad owner id gives `INVALID_ARGUMENT`.
     async fn create_project(
         &self,
         request: Request<CreateProjectRequest>,
@@ -60,7 +60,8 @@ impl TaskService for TaskController {
         Ok(Response::new(project_to_pb(project)))
     }
 
-    /// Creates a task in a project. Empty title or unknown project gives `INVALID_ARGUMENT`.
+    /// Creates a task in a project. Empty title or a bad caller gives `INVALID_ARGUMENT`; a non-member
+    /// (or unknown project) gives `PERMISSION_DENIED`.
     async fn create_task(
         &self,
         request: Request<CreateTaskRequest>,
@@ -73,7 +74,8 @@ impl TaskService for TaskController {
         Ok(Response::new(task_to_pb(task)))
     }
 
-    /// Updates a task. Invalid status gives `INVALID_ARGUMENT`; unknown task gives `NOT_FOUND`.
+    /// Updates a task. Invalid status gives `INVALID_ARGUMENT`; unknown task gives `NOT_FOUND`;
+    /// a non-member gives `PERMISSION_DENIED`.
     async fn update_task(
         &self,
         request: Request<UpdateTaskRequest>,
@@ -86,7 +88,8 @@ impl TaskService for TaskController {
         Ok(Response::new(task_to_pb(task)))
     }
 
-    /// Assigns a task to a user. Unknown task gives `NOT_FOUND`.
+    /// Assigns a task to a user. Unknown task gives `NOT_FOUND`; a caller who is not the
+    /// project owner gives `PERMISSION_DENIED`.
     async fn assign_task(
         &self,
         request: Request<AssignTaskRequest>,
@@ -110,13 +113,17 @@ impl TaskService for TaskController {
         Ok(Response::new(CheckProjectAccessResponse { allowed }))
     }
 
-    /// Lists a project's tasks one page at a time. A bad cursor gives `INVALID_ARGUMENT`.
+    /// Lists a project's tasks one page at a time. A bad cursor or caller gives `INVALID_ARGUMENT`; a
+    /// non-member (or unknown project) gives `PERMISSION_DENIED`.
     async fn list_tasks(
         &self,
         request: Request<ListTasksRequest>,
     ) -> Result<Response<ListTasksResponse>, Status> {
         let r = request.into_inner();
-        let page = self.tasks.list(r.project_id, r.first, r.after).await?;
+        let page = self
+            .tasks
+            .list(r.project_id, r.caller_id, r.first, r.after)
+            .await?;
         Ok(Response::new(ListTasksResponse {
             tasks: page.tasks.into_iter().map(task_to_pb).collect(),
             // Missing cursors (empty page) are sent as empty strings, the protobuf default.

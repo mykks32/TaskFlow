@@ -37,6 +37,21 @@ impl ProjectsRepository {
         })
     }
 
+    /// Reports whether `user_id` is the owner of the project.
+    ///
+    /// # Errors
+    /// Returns `Database` on query failure.
+    pub async fn is_owner(&self, project_id: Uuid, user_id: Uuid) -> Result<bool> {
+        let owner: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM projects WHERE id = $1 AND owner_id = $2)",
+        )
+        .bind(project_id)
+        .bind(user_id)
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(owner)
+    }
+
     /// Reports whether `user_id` owns the project or is assigned a task in it.
     ///
     /// # Errors

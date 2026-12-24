@@ -98,7 +98,8 @@ impl Harness {
         let controller = TaskController::new(
             ProjectsService::new(ProjectsRepository::new(pool.clone())),
             TasksService::new(
-                TasksRepository::new(pool),
+                TasksRepository::new(pool.clone()),
+                ProjectsRepository::new(pool),
                 EventPublisher::new(publish_channel, EXCHANGE.into()),
             ),
         );

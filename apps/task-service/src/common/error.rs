@@ -12,6 +12,9 @@ pub enum AppError {
     /// The requested row does not exist. Maps to `NOT_FOUND`.
     #[error("not found")]
     NotFound,
+    /// The caller is authenticated but not allowed to act on the resource. Maps to `PERMISSION_DENIED`.
+    #[error("permission denied")]
+    PermissionDenied,
     /// The caller sent a malformed or invalid value. Maps to `INVALID_ARGUMENT`.
     #[error("invalid argument: {0}")]
     InvalidArgument(String),
@@ -35,6 +38,7 @@ impl From<AppError> for Status {
     fn from(err: AppError) -> Self {
         match err {
             AppError::NotFound => Status::not_found(err.to_string()),
+            AppError::PermissionDenied => Status::permission_denied(err.to_string()),
             AppError::InvalidArgument(_) => Status::invalid_argument(err.to_string()),
             // Log the real cause server-side but never expose it to clients.
             AppError::Database(_) | AppError::Internal(_) => {

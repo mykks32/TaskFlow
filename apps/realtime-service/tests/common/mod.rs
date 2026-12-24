@@ -126,7 +126,8 @@ impl Backends {
         let task_url = serve(TaskServiceServer::new(TaskController::new(
             ProjectsService::new(ProjectsRepository::new(task_pool.clone())),
             TasksService::new(
-                TasksRepository::new(task_pool),
+                TasksRepository::new(task_pool.clone()),
+                ProjectsRepository::new(task_pool),
                 EventPublisher::new(channel, EXCHANGE.into()),
             ),
         )))

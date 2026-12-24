@@ -70,6 +70,19 @@ impl TasksRepository {
         Ok(row_to_task(row))
     }
 
+    /// Returns the project a task belongs to, or `None` if the task does not exist.
+    ///
+    /// # Errors
+    /// Returns `Database` on query failure.
+    pub async fn project_of(&self, task_id: Uuid) -> Result<Option<Uuid>> {
+        let project: Option<Uuid> =
+            sqlx::query_scalar("SELECT project_id FROM tasks WHERE id = $1")
+                .bind(task_id)
+                .fetch_optional(&self.pool)
+                .await?;
+        Ok(project)
+    }
+
     /// Overwrites title, description and status of a task and bumps `updated_at`.
     ///
     /// # Errors

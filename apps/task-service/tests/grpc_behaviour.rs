@@ -21,11 +21,12 @@ fn new_id() -> String {
     Uuid::new_v4().to_string()
 }
 
-fn list(project_id: &str, first: u32, after: &str) -> ListTasksRequest {
+fn list(project_id: &str, caller: &str, first: u32, after: &str) -> ListTasksRequest {
     ListTasksRequest {
         project_id: project_id.into(),
         first,
         after: after.into(),
+        caller_id: caller.into(),
     }
 }
 
@@ -89,7 +90,7 @@ async fn create_task_returns_invalid_argument_when_title_is_empty() {
 
 #[tokio::test]
 #[ignore = "requires Postgres + RabbitMQ (make up)"]
-async fn create_task_returns_invalid_argument_when_project_does_not_exist() {
+async fn create_task_returns_permission_denied_when_project_does_not_exist() {
     let mut h = Harness::start().await;
     let err = h
         .client
@@ -101,8 +102,8 @@ async fn create_task_returns_invalid_argument_when_project_does_not_exist() {
         })
         .await
         .unwrap_err();
-    // The service documents unknown projects on create as INVALID_ARGUMENT (foreign key violation).
-    assert_eq!(err.code(), Code::InvalidArgument);
+    // Unknown projects are reported like forbidden ones so existence does not leak.
+    assert_eq!(err.code(), Code::PermissionDenied);
     assert!(!err.message().to_lowercase().contains("constraint"));
 }
 
@@ -216,7 +217,7 @@ async fn update_task_keeps_task_unchanged_when_status_is_rejected() {
         .unwrap_err();
     let page = h
         .client
-        .list_tasks(list(&project, 10, ""))
+        .list_tasks(list(&project, &owner, 10, ""))
         .await
         .unwrap()
         .into_inner();
@@ -237,7 +238,7 @@ async fn update_task_persists_changes_when_input_is_valid() {
             title: "New".into(),
             description: "desc".into(),
             status: "done".into(),
-            updated_by: owner,
+            updated_by: owner.clone(),
         })
         .await
         .unwrap()
@@ -248,7 +249,7 @@ async fn update_task_persists_changes_when_input_is_valid() {
     assert_eq!(updated.status, "done");
     let listed = h
         .client
-        .list_tasks(list(&project, 10, ""))
+        .list_tasks(list(&project, &owner, 10, ""))
         .await
         .unwrap()
         .into_inner();
@@ -336,13 +337,13 @@ async fn known_bug_list_tasks_includes_assignee_when_task_was_assigned() {
         .assign_task(AssignTaskRequest {
             id,
             assignee_id: assignee.clone(),
-            assigned_by: owner,
+            assigned_by: owner.clone(),
         })
         .await
         .unwrap();
     let page = h
         .client
-        .list_tasks(list(&project, 10, ""))
+        .list_tasks(list(&project, &owner, 10, ""))
         .await
         .unwrap()
         .into_inner();
@@ -430,7 +431,11 @@ async fn assign_task_keeps_single_assignment_when_same_assignee_is_reassigned() 
 #[ignore = "requires Postgres + RabbitMQ (make up)"]
 async fn list_tasks_returns_invalid_argument_when_project_id_is_not_a_uuid() {
     let mut h = Harness::start().await;
-    let err = h.client.list_tasks(list("nope", 10, "")).await.unwrap_err();
+    let err = h
+        .client
+        .list_tasks(list("nope", &new_id(), 10, ""))
+        .await
+        .unwrap_err();
     assert_eq!(err.code(), Code::InvalidArgument);
 }
 
@@ -438,11 +443,11 @@ async fn list_tasks_returns_invalid_argument_when_project_id_is_not_a_uuid() {
 #[ignore = "requires Postgres + RabbitMQ (make up)"]
 async fn list_tasks_returns_invalid_argument_when_cursor_is_garbage() {
     let mut h = Harness::start().await;
-    let (project, _) = h.project().await;
+    let (project, owner) = h.project().await;
     for bad in ["!!!", "bm90LWEtY3Vyc29y", "a"] {
         let err = h
             .client
-            .list_tasks(list(&project, 10, bad))
+            .list_tasks(list(&project, &owner, 10, bad))
             .await
             .unwrap_err();
         assert_eq!(err.code(), Code::InvalidArgument, "cursor {bad}");
@@ -453,10 +458,10 @@ async fn list_tasks_returns_invalid_argument_when_cursor_is_garbage() {
 #[ignore = "requires Postgres + RabbitMQ (make up)"]
 async fn list_tasks_returns_empty_page_when_project_has_no_tasks() {
     let mut h = Harness::start().await;
-    let (project, _) = h.project().await;
+    let (project, owner) = h.project().await;
     let page = h
         .client
-        .list_tasks(list(&project, 10, ""))
+        .list_tasks(list(&project, &owner, 10, ""))
         .await
         .unwrap()
         .into_inner();
@@ -470,15 +475,14 @@ async fn list_tasks_returns_empty_page_when_project_has_no_tasks() {
 
 #[tokio::test]
 #[ignore = "requires Postgres + RabbitMQ (make up)"]
-async fn list_tasks_returns_empty_page_when_project_does_not_exist() {
+async fn list_tasks_returns_permission_denied_when_project_does_not_exist() {
     let mut h = Harness::start().await;
-    let page = h
+    let err = h
         .client
-        .list_tasks(list(&new_id(), 10, ""))
+        .list_tasks(list(&new_id(), &new_id(), 10, ""))
         .await
-        .unwrap()
-        .into_inner();
-    assert!(page.tasks.is_empty());
+        .unwrap_err();
+    assert_eq!(err.code(), Code::PermissionDenied);
 }
 
 #[tokio::test]
@@ -497,7 +501,7 @@ async fn list_tasks_visits_every_task_once_in_creation_order_when_paging() {
     loop {
         let page = h
             .client
-            .list_tasks(list(&project, 3, &after))
+            .list_tasks(list(&project, &owner, 3, &after))
             .await
             .unwrap()
             .into_inner();
@@ -529,7 +533,7 @@ async fn list_tasks_sets_page_info_when_page_is_full_and_more_remain() {
     }
     let page = h
         .client
-        .list_tasks(list(&project, 2, ""))
+        .list_tasks(list(&project, &owner, 2, ""))
         .await
         .unwrap()
         .into_inner();
@@ -551,7 +555,7 @@ async fn list_tasks_has_no_next_page_when_page_exactly_fits_remaining_tasks() {
     }
     let page = h
         .client
-        .list_tasks(list(&project, 2, ""))
+        .list_tasks(list(&project, &owner, 2, ""))
         .await
         .unwrap()
         .into_inner();
@@ -569,7 +573,7 @@ async fn list_tasks_uses_default_page_size_of_20_when_first_is_zero() {
     }
     let page = h
         .client
-        .list_tasks(list(&project, 0, ""))
+        .list_tasks(list(&project, &owner, 0, ""))
         .await
         .unwrap()
         .into_inner();
@@ -587,7 +591,7 @@ async fn list_tasks_caps_page_size_at_100_when_first_is_larger() {
     }
     let page = h
         .client
-        .list_tasks(list(&project, 100_000, ""))
+        .list_tasks(list(&project, &owner, 100_000, ""))
         .await
         .unwrap()
         .into_inner();
@@ -600,12 +604,12 @@ async fn list_tasks_caps_page_size_at_100_when_first_is_larger() {
 async fn list_tasks_only_returns_tasks_of_requested_project() {
     let mut h = Harness::start().await;
     let (p1, owner) = h.project().await;
-    let (p2, _) = h.project().await;
+    let (p2, other_owner) = h.project().await;
     let mine = h.task(&p1, &owner, "mine").await;
-    h.task(&p2, &owner, "theirs").await;
+    h.task(&p2, &other_owner, "theirs").await;
     let page = h
         .client
-        .list_tasks(list(&p1, 10, ""))
+        .list_tasks(list(&p1, &owner, 10, ""))
         .await
         .unwrap()
         .into_inner();
@@ -624,7 +628,7 @@ async fn known_bug_list_tasks_has_no_previous_page_when_cursor_precedes_first_ta
     let before_everything = cursor::encode(chrono::DateTime::UNIX_EPOCH, Uuid::nil());
     let page = h
         .client
-        .list_tasks(list(&project, 10, &before_everything))
+        .list_tasks(list(&project, &owner, 10, &before_everything))
         .await
         .unwrap()
         .into_inner();
@@ -653,7 +657,7 @@ async fn update_task_publishes_task_updated_event_when_task_is_updated() {
     let mut h = Harness::start().await;
     let (project, owner) = h.project().await;
     let id = h.task(&project, &owner, "t").await;
-    let editor = new_id();
+    let editor = owner.clone();
     h.client
         .update_task(update(&id, "t2", "done", &editor))
         .await
@@ -671,7 +675,7 @@ async fn assign_task_publishes_task_assigned_event_when_task_is_assigned() {
     let (project, owner) = h.project().await;
     let id = h.task(&project, &owner, "t").await;
     let assignee = new_id();
-    let assigner = new_id();
+    let assigner = owner.clone();
     h.client
         .assign_task(AssignTaskRequest {
             id: id.clone(),
@@ -834,6 +838,260 @@ async fn check_project_access_returns_invalid_argument_when_user_id_is_malformed
     let err = h
         .client
         .check_project_access(access(&project, "bob"))
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), Code::InvalidArgument);
+}
+
+/// Creates a project, a task and a member (assigned to that task); returns
+/// `(project, owner, member, task)`.
+async fn project_with_member(h: &mut Harness) -> (String, String, String, String) {
+    let (project, owner) = h.project().await;
+    let task = h.task(&project, &owner, "seed").await;
+    let member = new_id();
+    h.client
+        .assign_task(AssignTaskRequest {
+            id: task.clone(),
+            assignee_id: member.clone(),
+            assigned_by: owner.clone(),
+        })
+        .await
+        .unwrap();
+    (project, owner, member, task)
+}
+
+fn create(project_id: &str, by: &str) -> CreateTaskRequest {
+    CreateTaskRequest {
+        project_id: project_id.into(),
+        title: "t".into(),
+        description: String::new(),
+        created_by: by.into(),
+    }
+}
+
+fn assign(id: &str, assignee: &str, by: &str) -> AssignTaskRequest {
+    AssignTaskRequest {
+        id: id.into(),
+        assignee_id: assignee.into(),
+        assigned_by: by.into(),
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres + RabbitMQ (make up)"]
+async fn assign_task_returns_permission_denied_when_outsider_self_assigns() {
+    let mut h = Harness::start().await;
+    let (project, owner) = h.project().await;
+    let id = h.task(&project, &owner, "t").await;
+    let outsider = new_id();
+    let err = h
+        .client
+        .assign_task(assign(&id, &outsider, &outsider))
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), Code::PermissionDenied);
+
+    // No assignment row was written, so the outsider still has no access.
+    let res = h
+        .client
+        .check_project_access(access(&project, &outsider))
+        .await
+        .unwrap()
+        .into_inner();
+    assert!(!res.allowed);
+
+    // A legitimate assignment afterwards must be the first task.assigned event for this task;
+    // the denied one published nothing.
+    let legit = new_id();
+    h.client
+        .assign_task(assign(&id, &legit, &owner))
+        .await
+        .unwrap();
+    let ev = h.event_for(&id, "task.assigned").await;
+    assert_eq!(ev.body["assignee_id"], legit);
+    assert_eq!(ev.body["assigned_by"], owner);
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres + RabbitMQ (make up)"]
+async fn create_task_returns_permission_denied_when_caller_is_outsider() {
+    let mut h = Harness::start().await;
+    let (project, _owner) = h.project().await;
+    let err = h
+        .client
+        .create_task(create(&project, &new_id()))
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), Code::PermissionDenied);
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres + RabbitMQ (make up)"]
+async fn update_task_returns_permission_denied_when_caller_is_outsider() {
+    let mut h = Harness::start().await;
+    let (project, owner) = h.project().await;
+    let id = h.task(&project, &owner, "Original").await;
+    let err = h
+        .client
+        .update_task(update(&id, "Hijacked", "done", &new_id()))
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), Code::PermissionDenied);
+    let page = h
+        .client
+        .list_tasks(list(&project, &owner, 10, ""))
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(page.tasks[0].title, "Original");
+
+    // A legitimate update afterwards must be the first task.updated event for this task;
+    // the denied one published nothing.
+    h.client
+        .update_task(update(&id, "Legit", "done", &owner))
+        .await
+        .unwrap();
+    let ev = h.event_for(&id, "task.updated").await;
+    assert_eq!(ev.body["updated_by"], owner);
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres + RabbitMQ (make up)"]
+async fn list_tasks_returns_permission_denied_when_caller_is_outsider() {
+    let mut h = Harness::start().await;
+    let (project, owner) = h.project().await;
+    h.task(&project, &owner, "t").await;
+    let err = h
+        .client
+        .list_tasks(list(&project, &new_id(), 10, ""))
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), Code::PermissionDenied);
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres + RabbitMQ (make up)"]
+async fn owner_can_create_list_update_and_assign_when_project_is_theirs() {
+    let mut h = Harness::start().await;
+    let (project, owner) = h.project().await;
+    let id = h
+        .client
+        .create_task(create(&project, &owner))
+        .await
+        .unwrap()
+        .into_inner()
+        .id;
+    let page = h
+        .client
+        .list_tasks(list(&project, &owner, 10, ""))
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(page.tasks.len(), 1);
+    h.client
+        .update_task(update(&id, "t2", "done", &owner))
+        .await
+        .unwrap();
+    let assignee = new_id();
+    let task = h
+        .client
+        .assign_task(assign(&id, &assignee, &owner))
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(task.assignee_id, assignee);
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres + RabbitMQ (make up)"]
+async fn member_can_create_list_and_update_when_assigned_a_task() {
+    let mut h = Harness::start().await;
+    let (project, _owner, member, seed) = project_with_member(&mut h).await;
+    let created = h
+        .client
+        .create_task(create(&project, &member))
+        .await
+        .unwrap()
+        .into_inner();
+    let page = h
+        .client
+        .list_tasks(list(&project, &member, 10, ""))
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(page.tasks.len(), 2);
+    let updated = h
+        .client
+        .update_task(update(&seed, "by member", "in_progress", &member))
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(updated.title, "by member");
+    assert_ne!(created.id, seed);
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres + RabbitMQ (make up)"]
+async fn assign_task_returns_permission_denied_when_caller_is_only_a_member() {
+    let mut h = Harness::start().await;
+    let (_project, _owner, member, seed) = project_with_member(&mut h).await;
+    let err = h
+        .client
+        .assign_task(assign(&seed, &new_id(), &member))
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), Code::PermissionDenied);
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres + RabbitMQ (make up)"]
+async fn create_task_returns_invalid_argument_when_caller_is_empty() {
+    let mut h = Harness::start().await;
+    let (project, _owner) = h.project().await;
+    let err = h
+        .client
+        .create_task(create(&project, ""))
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), Code::InvalidArgument);
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres + RabbitMQ (make up)"]
+async fn update_task_returns_invalid_argument_when_caller_is_empty() {
+    let mut h = Harness::start().await;
+    let (project, owner) = h.project().await;
+    let id = h.task(&project, &owner, "t").await;
+    let err = h
+        .client
+        .update_task(update(&id, "t2", "done", ""))
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), Code::InvalidArgument);
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres + RabbitMQ (make up)"]
+async fn assign_task_returns_invalid_argument_when_caller_is_empty() {
+    let mut h = Harness::start().await;
+    let (project, owner) = h.project().await;
+    let id = h.task(&project, &owner, "t").await;
+    let err = h
+        .client
+        .assign_task(assign(&id, &new_id(), ""))
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), Code::InvalidArgument);
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres + RabbitMQ (make up)"]
+async fn list_tasks_returns_invalid_argument_when_caller_is_empty() {
+    let mut h = Harness::start().await;
+    let (project, _owner) = h.project().await;
+    let err = h
+        .client
+        .list_tasks(list(&project, "", 10, ""))
         .await
         .unwrap_err();
     assert_eq!(err.code(), Code::InvalidArgument);

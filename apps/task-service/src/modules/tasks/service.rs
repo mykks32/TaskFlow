@@ -8,6 +8,7 @@ use super::entity::{NewTask, STATUSES, Task, TaskUpdate};
 use super::repository::TasksRepository;
 use crate::common::error::{AppError, Result};
 use crate::modules::events::EventPublisher;
+use crate::modules::projects::ProjectsRepository;
 use contracts::{TaskAssigned, TaskCreated, TaskUpdated, routing_key};
 
 /// One page of a `list` call plus cursor metadata.
@@ -24,16 +25,45 @@ pub struct ListPage {
     pub end_cursor: Option<String>,
 }
 
-/// Task use cases; owns the repository and the event publisher.
+/// Task use cases; owns the repositories and the event publisher.
+///
+/// Every action authorizes the caller against the task's project before any write or event.
 pub struct TasksService {
     repo: TasksRepository,
+    projects: ProjectsRepository,
     events: EventPublisher,
 }
 
 impl TasksService {
-    /// Creates the service from its repository and event publisher.
-    pub fn new(repo: TasksRepository, events: EventPublisher) -> Self {
-        Self { repo, events }
+    /// Creates the service from its repositories (tasks and project access) and event publisher.
+    pub fn new(
+        repo: TasksRepository,
+        projects: ProjectsRepository,
+        events: EventPublisher,
+    ) -> Self {
+        Self {
+            repo,
+            projects,
+            events,
+        }
+    }
+
+    /// Requires the caller to own the project or be assigned a task in it.
+    async fn require_member(&self, project_id: Uuid, caller: Uuid) -> Result<()> {
+        ensure_allowed(self.projects.has_access(project_id, caller).await?)
+    }
+
+    /// Requires the caller to be the project owner.
+    async fn require_owner(&self, project_id: Uuid, caller: Uuid) -> Result<()> {
+        ensure_allowed(self.projects.is_owner(project_id, caller).await?)
+    }
+
+    /// Returns the project of a task, or `NotFound` if the task does not exist.
+    async fn project_of(&self, task_id: Uuid) -> Result<Uuid> {
+        self.repo
+            .project_of(task_id)
+            .await?
+            .ok_or(AppError::NotFound)
     }
 
     /// Creates a task and publishes `TaskCreated` after the insert succeeds.
@@ -41,7 +71,8 @@ impl TasksService {
     /// IDs arrive as strings from gRPC and are parsed here. Event publishing is best effort.
     ///
     /// # Errors
-    /// Returns `InvalidArgument` for an empty title, a malformed UUID or an unknown project.
+    /// Returns `InvalidArgument` for an empty title or a missing or malformed UUID, and
+    /// `PermissionDenied` if the caller is not a member of the project (or it does not exist).
     pub async fn create(
         &self,
         project_id: String,
@@ -54,6 +85,7 @@ impl TasksService {
         }
         let project_id = parse_uuid(&project_id, "project_id")?;
         let created_by = parse_uuid(&created_by, "created_by")?;
+        self.require_member(project_id, created_by).await?;
 
         let task = self
             .repo
@@ -81,8 +113,8 @@ impl TasksService {
     /// Replaces a task's title, description and status, then publishes `TaskUpdated`.
     ///
     /// # Errors
-    /// Returns `InvalidArgument` for a malformed UUID or a status outside [`STATUSES`],
-    /// and `NotFound` if the task does not exist.
+    /// Returns `InvalidArgument` for a missing or malformed UUID or a status outside [`STATUSES`],
+    /// `NotFound` if the task does not exist and `PermissionDenied` if the caller is not a member.
     pub async fn update(
         &self,
         id: String,
@@ -98,6 +130,9 @@ impl TasksService {
                 "invalid status '{status}'"
             )));
         }
+
+        let project_id = self.project_of(id).await?;
+        self.require_member(project_id, updated_by).await?;
 
         let task = self
             .repo
@@ -125,7 +160,8 @@ impl TasksService {
     /// Assigns a task to a user, then publishes `TaskAssigned`.
     ///
     /// # Errors
-    /// Returns `InvalidArgument` for a malformed UUID and `NotFound` if the task does not exist.
+    /// Returns `InvalidArgument` for a missing or malformed UUID, `NotFound` if the task does not
+    /// exist and `PermissionDenied` if the caller is not the project owner.
     pub async fn assign(
         &self,
         id: String,
@@ -135,6 +171,9 @@ impl TasksService {
         let id = parse_uuid(&id, "task id")?;
         let assignee_id = parse_uuid(&assignee_id, "assignee_id")?;
         let assigned_by = parse_uuid(&assigned_by, "assigned_by")?;
+
+        let project_id = self.project_of(id).await?;
+        self.require_owner(project_id, assigned_by).await?;
 
         let task = self.repo.assign(id, assignee_id, assigned_by).await?;
 
@@ -158,9 +197,17 @@ impl TasksService {
     /// from a previous page's `end_cursor`; empty means start from the beginning.
     ///
     /// # Errors
-    /// Returns `InvalidArgument` for a malformed project id or cursor.
-    pub async fn list(&self, project_id: String, first: u32, after: String) -> Result<ListPage> {
+    /// Returns `InvalidArgument` for a missing or malformed project id, caller id or cursor, and
+    /// `PermissionDenied` if the caller is not a member of the project (or it does not exist).
+    pub async fn list(
+        &self,
+        project_id: String,
+        caller_id: String,
+        first: u32,
+        after: String,
+    ) -> Result<ListPage> {
         let project_id = parse_uuid(&project_id, "project_id")?;
+        let caller_id = parse_uuid(&caller_id, "caller_id")?;
         // 0 means "unspecified": use the default of 20; otherwise cap at 100.
         let first = if first == 0 { 20 } else { first.min(100) } as i64;
         let after = if after.is_empty() {
@@ -168,6 +215,7 @@ impl TasksService {
         } else {
             Some(cursor::decode(&after)?)
         };
+        self.require_member(project_id, caller_id).await?;
 
         let page = self.repo.list(project_id, first, after).await?;
         // Cursors are built from the first and last task so clients can page in either direction.
@@ -196,6 +244,15 @@ impl TasksService {
         if let Err(e) = self.events.publish(routing_key, event).await {
             tracing::warn!(error = %e, routing_key, "failed to publish event");
         }
+    }
+}
+
+/// Turns an access lookup result into `Ok` or `PermissionDenied`.
+fn ensure_allowed(allowed: bool) -> Result<()> {
+    if allowed {
+        Ok(())
+    } else {
+        Err(AppError::PermissionDenied)
     }
 }
 

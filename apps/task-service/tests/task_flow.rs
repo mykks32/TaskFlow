@@ -59,7 +59,11 @@ async fn project_task_flow_with_pagination() {
 
     let controller = TaskController::new(
         ProjectsService::new(ProjectsRepository::new(pool.clone())),
-        TasksService::new(TasksRepository::new(pool), events),
+        TasksService::new(
+            TasksRepository::new(pool.clone()),
+            ProjectsRepository::new(pool),
+            events,
+        ),
     );
     // Fixed test port; the server runs in the background for the rest of the test.
     let addr = "127.0.0.1:50262".parse().unwrap();
@@ -108,6 +112,7 @@ async fn project_task_flow_with_pagination() {
             project_id: project.id.clone(),
             first: 2,
             after: String::new(),
+            caller_id: owner.clone(),
         })
         .await
         .unwrap()
@@ -123,6 +128,7 @@ async fn project_task_flow_with_pagination() {
             project_id: project.id.clone(),
             first: 2,
             after: pi1.end_cursor,
+            caller_id: owner.clone(),
         })
         .await
         .unwrap()

@@ -11,6 +11,13 @@ fn status_is_not_found_when_error_is_not_found() {
 }
 
 #[test]
+fn status_is_permission_denied_when_error_is_permission_denied() {
+    let s = Status::from(AppError::PermissionDenied);
+    assert_eq!(s.code(), Code::PermissionDenied);
+    assert_eq!(s.message(), "permission denied");
+}
+
+#[test]
 fn status_is_invalid_argument_when_error_is_invalid_argument() {
     let s = Status::from(AppError::InvalidArgument("title is required".into()));
     assert_eq!(s.code(), Code::InvalidArgument);
