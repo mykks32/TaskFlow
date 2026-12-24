@@ -1,0 +1,10 @@
+# GitGuardian (ggshield) settings.
+# Test code uses fake credentials on purpose (dummy passwords, unsigned JWTs,
+# non-Bearer Authorization headers) to exercise auth failures. Bruno is NOT
+# ignored: a real token pasted into an example must still be caught.
+version: 2
+
+secret:
+  ignored_paths:
+    - "apps/*/tests/**"
+    - "**/*_tests.rs"

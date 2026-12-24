@@ -1,0 +1,52 @@
+# Line endings: normalise text to LF in the repository and working tree
+* text=auto eol=lf
+
+# Source and contracts
+*.rs text diff=rust
+*.proto text
+*.sql text diff=sql linguist-detectable=true
+
+# Config and data
+*.toml text
+*.yaml text diff=yaml
+*.yml text diff=yaml
+*.json text
+*.hcl text linguist-language=HCL
+*.tf text linguist-language=HCL
+*.tfvars text linguist-language=HCL
+*.env text linguist-language=Shell
+*.alloy text
+*.bru text
+.editorconfig text
+.dockerignore text
+.gitignore text
+.gitattributes text
+
+# Build and scripts
+Makefile text
+*.mk text
+*.sh text eol=lf
+Dockerfile text
+Dockerfile.* text
+
+# Docs
+*.md text diff=markdown
+
+# Binaries
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.pdf binary
+*.zip binary
+*.gz binary
+*.tgz binary
+
+# GitHub language stats: generated, vendored and documentation files
+Cargo.lock linguist-generated
+infrastructure/terraform/**/.terraform.lock.hcl linguist-generated
+vendor/** linguist-vendored
+bruno/** linguist-documentation
+docs/** linguist-documentation
