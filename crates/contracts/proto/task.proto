@@ -50,7 +50,7 @@ message Task {
 message CreateProjectRequest {
   // Project name; required.
   string name = 1;
-  // UUID of the user who will own the project.
+  // UUID of the authenticated caller, set by the gateway from the token; task-service authorizes it. Becomes the project owner.
   string owner_id = 2;
 }
 
@@ -62,7 +62,7 @@ message CreateTaskRequest {
   string title = 2;
   // Longer details; optional.
   string description = 3;
-  // UUID of the acting user.
+  // UUID of the authenticated caller, set by the gateway from the token; task-service authorizes it.
   string created_by = 4;
 }
 
@@ -76,7 +76,7 @@ message UpdateTaskRequest {
   string description = 3;
   // New status name.
   string status = 4;
-  // UUID of the acting user.
+  // UUID of the authenticated caller, set by the gateway from the token; task-service authorizes it.
   string updated_by = 5;
 }
 
@@ -86,7 +86,7 @@ message AssignTaskRequest {
   string id = 1;
   // UUID of the user receiving the task.
   string assignee_id = 2;
-  // UUID of the acting user.
+  // UUID of the authenticated caller, set by the gateway from the token; task-service authorizes it.
   string assigned_by = 3;
 }
 
@@ -98,6 +98,8 @@ message ListTasksRequest {
   uint32 first = 2;
   // Opaque cursor from a previous response's end_cursor; empty for the first page.
   string after = 3;
+  // UUID of the authenticated caller; task-service authorizes it.
+  string caller_id = 4;
 }
 
 // Cursor pagination state for a page of results.
