@@ -1,70 +1,136 @@
+// Project and task API (task-service).
 syntax = "proto3";
 
 package task.v1;
 
+// Projects, tasks, assignment and task listing.
 service TaskService {
+  // Creates a project.
   rpc CreateProject(CreateProjectRequest) returns (Project);
+  // Creates a task in a project and publishes a TaskCreated event.
   rpc CreateTask(CreateTaskRequest) returns (Task);
+  // Updates task fields and publishes a TaskUpdated event.
   rpc UpdateTask(UpdateTaskRequest) returns (Task);
+  // Assigns a task to a user and publishes a TaskAssigned event.
   rpc AssignTask(AssignTaskRequest) returns (Task);
+  // Lists a project's tasks with cursor pagination.
   rpc ListTasks(ListTasksRequest) returns (ListTasksResponse);
+  // Reports whether a user may access a project (owner or task assignee).
+  // Unknown project returns allowed=false; a malformed UUID returns INVALID_ARGUMENT.
+  rpc CheckProjectAccess(CheckProjectAccessRequest) returns (CheckProjectAccessResponse);
 }
 
+// A project that groups tasks.
 message Project {
+  // UUID of the project.
   string id = 1;
+  // Project name.
   string name = 2;
+  // UUID of the owning user.
   string owner_id = 3;
 }
 
+// A unit of work inside a project.
 message Task {
+  // UUID of the task.
   string id = 1;
+  // UUID of the parent project.
   string project_id = 2;
+  // Short summary.
   string title = 3;
+  // Longer details; may be empty.
   string description = 4;
+  // Workflow status name, as defined by task-service.
   string status = 5;
+  // UUID of the assigned user; empty if unassigned.
   string assignee_id = 6;
 }
 
+// Request to create a project.
 message CreateProjectRequest {
+  // Project name; required.
   string name = 1;
+  // UUID of the user who will own the project.
   string owner_id = 2;
 }
 
+// Request to create a task.
 message CreateTaskRequest {
+  // UUID of the project to add the task to.
   string project_id = 1;
+  // Short summary; required.
   string title = 2;
+  // Longer details; optional.
   string description = 3;
+  // UUID of the acting user.
   string created_by = 4;
 }
 
+// Request to update a task.
 message UpdateTaskRequest {
+  // UUID of the task to update.
   string id = 1;
+  // New title.
   string title = 2;
+  // New description.
   string description = 3;
+  // New status name.
   string status = 4;
+  // UUID of the acting user.
   string updated_by = 5;
 }
 
+// Request to assign a task to a user.
 message AssignTaskRequest {
+  // UUID of the task to assign.
   string id = 1;
+  // UUID of the user receiving the task.
   string assignee_id = 2;
+  // UUID of the acting user.
   string assigned_by = 3;
 }
 
+// Request for one page of a project's tasks.
 message ListTasksRequest {
+  // UUID of the project whose tasks to list.
   string project_id = 1;
-  uint32 first = 2;   // page size (0 => server default)
-  string after = 3;   // opaque cursor from a previous response's end_cursor
+  // Page size; 0 means the server default.
+  uint32 first = 2;
+  // Opaque cursor from a previous response's end_cursor; empty for the first page.
+  string after = 3;
 }
 
+// Cursor pagination state for a page of results.
 message PageInfo {
+  // True if more results follow this page.
   bool has_next_page = 1;
+  // True if results precede this page.
   bool has_previous_page = 2;
+  // Cursor of the first item; empty if the page is empty.
   string start_cursor = 3;
+  // Cursor of the last item; pass as `after` to get the next page.
   string end_cursor = 4;
 }
 
+// One page of tasks.
 message ListTasksResponse {
+  // Tasks in this page.
   repeated Task tasks = 1;
+  // Pagination state for this page.
   PageInfo page_info = 2;
+}
+
+// Request to check a user's access to a project.
+message CheckProjectAccessRequest {
+  // UUID of the project; malformed values yield INVALID_ARGUMENT.
+  string project_id = 1;
+  // UUID of the user; malformed values yield INVALID_ARGUMENT.
+  string user_id = 2;
+}
+
+// Result of a project access check.
+message CheckProjectAccessResponse {
+  // True if the user owns the project or is assigned a task in it; false
+  // for an unknown project.
+  bool allowed = 1;
 }

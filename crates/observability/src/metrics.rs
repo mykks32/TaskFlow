@@ -5,16 +5,21 @@ use std::time::Duration;
 use metrics::{counter, histogram};
 use metrics_exporter_prometheus::{PrometheusBuilder, PrometheusHandle};
 
-/// Install the global Prometheus recorder. The returned handle renders the
+/// Installs the global Prometheus recorder. The returned handle renders the
 /// exposition text for a `/metrics` endpoint.
+///
+/// # Panics
+/// Panics if a global metrics recorder is already installed, so call it once
+/// at startup.
 pub fn init() -> PrometheusHandle {
     PrometheusBuilder::new()
         .install_recorder()
         .expect("failed to install Prometheus recorder")
 }
 
-/// Record one HTTP request. Labels are kept low-cardinality (method + status),
-/// never the raw path, to avoid unbounded series.
+/// Records one HTTP request: increments `http_requests_total` (labels `method`
+/// and `status`) and observes `http_request_duration_seconds` (label `method`).
+/// Labels are kept low-cardinality, never the raw path, to avoid unbounded series.
 pub fn record_http(method: &str, status: u16, latency: Duration) {
     let method = method.to_string();
     let status = status.to_string();

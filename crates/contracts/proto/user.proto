@@ -1,45 +1,70 @@
+// User and auth API (user-service).
 syntax = "proto3";
 
 package user.v1;
 
+// Account registration, login and token verification.
 service UserService {
+  // Creates an account and returns a token for it.
   rpc Register(RegisterRequest) returns (AuthResponse);
+  // Checks credentials and returns a token.
   rpc Login(LoginRequest) returns (AuthResponse);
+  // Fetches a user by id.
   rpc GetUser(GetUserRequest) returns (User);
+  // Validates a token and returns the user id it belongs to.
   rpc VerifyToken(VerifyTokenRequest) returns (VerifyTokenResponse);
 }
 
+// A user account; never includes the password.
 message User {
+  // UUID of the user.
   string id = 1;
   string email = 2;
   string name = 3;
 }
 
+// Request to create an account.
 message RegisterRequest {
+  // Login email; must be unique.
   string email = 1;
+  // Display name.
   string name = 2;
+  // Plaintext password; hashed by the server and never stored as sent.
   string password = 3;
 }
 
+// Request to log in with email and password.
 message LoginRequest {
   string email = 1;
   string password = 2;
 }
 
+// Result of a successful register or login.
 message AuthResponse {
+  // JWT to send as the bearer token on later requests.
   string token = 1;
+  // The authenticated user.
   User user = 2;
 }
 
+// Request to fetch one user.
 message GetUserRequest {
+  // UUID of the user to fetch.
   string id = 1;
 }
 
+// Request to validate a token.
 message VerifyTokenRequest {
+  // JWT to validate.
   string token = 1;
 }
 
+// Result of token validation.
 message VerifyTokenResponse {
+  // True if the token is well-formed, signed correctly and not expired.
   bool valid = 1;
+  // UUID of the token's user; empty when `valid` is false.
   string user_id = 2;
+  // Token expiry as unix seconds; 0 when `valid` is false.
+  int64 expires_at = 3;
 }
