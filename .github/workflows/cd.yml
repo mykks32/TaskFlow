@@ -25,6 +25,9 @@ jobs:
   build:
     name: build & push images (ECR)
     needs: ci
+    # Skipped until AWS is bootstrapped and the repo variables are set; scan and every
+    # deploy stage need this job, so they are skipped too and CD stays green on CI alone.
+    if: vars.AWS_BUILD_ROLE_ARN != ''
     # OIDC token for the AWS login; other jobs (ci) get none.
     permissions:
       contents: read
