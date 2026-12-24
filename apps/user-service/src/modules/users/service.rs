@@ -1,4 +1,4 @@
-//! UsersService — business logic for the users module.
+//! UsersService: business logic for registration, login and lookup.
 
 use uuid::Uuid;
 
@@ -9,26 +9,41 @@ use crate::modules::auth::AuthService;
 
 /// Result of a successful register/login: an issued token plus the user.
 pub struct Authenticated {
+    /// Signed JWT for the user.
     pub token: String,
+    /// The authenticated user.
     pub user: User,
 }
 
+/// Orchestrates the repository and auth provider for user flows.
 pub struct UsersService {
+    /// Persistence layer.
     repo: UsersRepository,
+    /// Password hashing and token issuing.
     auth: AuthService,
 }
 
 impl UsersService {
+    /// Build the service from its collaborators.
     pub fn new(repo: UsersRepository, auth: AuthService) -> Self {
         Self { repo, auth }
     }
 
+    /// Create an account and return a token for it.
+    ///
+    /// Only checks that email and password are non-empty; there is no format,
+    /// length or case normalisation.
+    ///
+    /// # Errors
+    /// `InvalidArgument` for empty email or password, `EmailTaken` for a
+    /// duplicate, `Internal`/`Database` for infrastructure failures.
     pub async fn register(
         &self,
         email: String,
         name: String,
         password: String,
     ) -> Result<Authenticated> {
+        // Empty strings are the only input rejected here.
         if email.is_empty() || password.is_empty() {
             return Err(AppError::InvalidArgument(
                 "email and password are required".into(),
@@ -50,6 +65,11 @@ impl UsersService {
         })
     }
 
+    /// Authenticate by email and password and return a token.
+    ///
+    /// # Errors
+    /// `InvalidCredentials` for both an unknown email and a wrong password, so
+    /// responses do not reveal which emails are registered.
     pub async fn login(&self, email: String, password: String) -> Result<Authenticated> {
         let creds = self
             .repo
@@ -70,11 +90,25 @@ impl UsersService {
         })
     }
 
+    /// Look up a user by id.
+    ///
+    /// # Errors
+    /// `NotFound` if the id does not exist.
     pub async fn get(&self, id: Uuid) -> Result<User> {
         self.repo.find(id).await?.ok_or(AppError::NotFound)
     }
 
+    /// Return the user id for a valid token, else `None`. Does not check that the user still exists.
     pub fn verify_token(&self, token: &str) -> Option<String> {
         self.auth.verify_token(token)
     }
+
+    /// Like `verify_token`, but also returns the token expiry (unix seconds).
+    pub fn verify_token_claims(&self, token: &str) -> Option<(String, i64)> {
+        self.auth.verify_token_claims(token)
+    }
 }
+
+#[cfg(test)]
+#[path = "service_tests.rs"]
+mod tests;
