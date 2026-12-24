@@ -59,11 +59,11 @@ async fn register_never_exposes_password() {
         &app,
         "POST",
         "/auth/register",
-        Some(json!({"email": "a@b.c", "name": "A", "password": "s3cret-pw"})),
+        Some(json!({"email": "a@b.c", "name": "A", "password": "never-echo-this"})),
     )
     .await;
     let text = json(res).await.to_string();
-    assert!(!text.contains("s3cret-pw"));
+    assert!(!text.contains("never-echo-this"));
 }
 
 #[tokio::test]
@@ -531,7 +531,7 @@ async fn protected_routes_return_401_when_scheme_is_not_bearer() {
     let app = app().await;
     let req = axum::http::Request::builder()
         .uri("/users/abc")
-        .header("authorization", "Basic Z29vZDpnb29k")
+        .header("authorization", "Basic not-base64")
         .body(axum::body::Body::empty())
         .unwrap();
     let res = tower::ServiceExt::oneshot(app, req).await.unwrap();

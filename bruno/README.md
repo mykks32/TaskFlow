@@ -169,10 +169,9 @@ and overwrites the existing one.
 ## Saved examples
 
 Open a request and use the **Examples** dropdown. Bodies come from runs against
-`make stack`; ids are from a local database and tokens are truncated. The 401
-and 403 examples (and the Missing Name, Missing Title and Missing Assignee 422s)
-were written from the gateway code after the authentication change, and are
-illustrative until re-captured from a run.
+`make stack`; ids are from a local database and tokens are shown as `<jwt>`.
+The 401, 403 and 422 bodies were checked against a run after the
+authentication change.
 
 | Request | Examples |
 |---------|----------|
