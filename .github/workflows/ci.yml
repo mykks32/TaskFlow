@@ -71,7 +71,8 @@ jobs:
         env:
           RABBITMQ_DEFAULT_USER: taskflow
           RABBITMQ_DEFAULT_PASS: taskflow
-        ports: ["5672:5672"]
+        # 15672 is the management API; the publisher reconnect test uses it to drop connections.
+        ports: ["5672:5672", "15672:15672"]
         options: >-
           --health-cmd "rabbitmq-diagnostics -q check_port_connectivity"
           --health-interval 10s --health-timeout 5s --health-retries 10
@@ -81,6 +82,8 @@ jobs:
       TASK_DATABASE_URL: postgres://taskflow:taskflow@localhost:5432/taskflow_tasks
       REDIS_URL: redis://localhost:6379
       RABBITMQ_URL: amqp://taskflow:taskflow@localhost:5672/%2f
+      RABBITMQ_USER: taskflow
+      RABBITMQ_PASSWORD: taskflow
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
@@ -104,7 +107,7 @@ jobs:
       # The JWT secret is random per run, so no secret is stored in the workflow.
       - name: Start user-service, task-service and api-gateway
         run: |
-          cargo build -p user-service -p task-service -p api-gateway -p healthcheck
+          cargo build -p user-service -p task-service -p api-gateway -p realtime-service -p healthcheck
           export JWT_SECRET="$(openssl rand -hex 32)"
           ./target/debug/user-service > user-service.log 2>&1 &
           ./target/debug/task-service > task-service.log 2>&1 &
@@ -123,6 +126,18 @@ jobs:
       - name: Run integration tests
         run: cargo test --workspace --no-fail-fast -- --ignored --skip known_bug_
 
+      # Started only now so it doesn't share the realtime queue with the integration tests.
+      # Bruno's Realtime/Health request needs it.
+      - name: Start realtime-service
+        if: success() || failure()
+        run: |
+          ./target/debug/realtime-service > realtime-service.log 2>&1 &
+          for _ in $(seq 60); do
+            ./target/debug/healthcheck http://127.0.0.1:8082/health 2>/dev/null && break
+            sleep 1
+          done
+          ./target/debug/healthcheck http://127.0.0.1:8082/health
+
       # Runs every request in bruno/ against the gateway and checks its assertions, so the
       # collection fails CI when it drifts from the API. Uses the runner's preinstalled Node.
       # Requests tagged `manual` (the WebSocket) can't run in the CLI and are left out.
@@ -134,7 +149,7 @@ jobs:
       # The services started above log to files; show them when something failed.
       - name: Service logs
         if: failure()
-        run: tail -n 200 user-service.log task-service.log api-gateway.log
+        run: tail -n 200 user-service.log task-service.log api-gateway.log realtime-service.log
 
   # Fails on known RustSec advisories in Cargo.lock.
   audit:

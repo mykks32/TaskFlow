@@ -1,0 +1,12 @@
+# cargo audit settings (CI runs `cargo audit` on Cargo.lock).
+[advisories]
+# These crates are in Cargo.lock only because sqlx-macros lists its MySQL and
+# SQLite drivers as optional dependencies. TaskFlow enables only the postgres
+# feature, so neither crate is compiled (`cargo tree -i rsa` and
+# `cargo tree -i libsqlite3-sys` print nothing). Re-check when sqlx is upgraded.
+ignore = [
+    # rsa: Marvin attack timing side channel, via sqlx-mysql
+    "RUSTSEC-2023-0071",
+    # libsqlite3-sys: C SQLite CVE, via sqlx-sqlite
+    "RUSTSEC-2026-0459",
+]
