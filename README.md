@@ -36,16 +36,19 @@ RabbitMQ (events: `TaskCreated`, `TaskUpdated`, `TaskAssigned`).
 ```
 apps/        # binary crates (the 5 services above)
 crates/      # shared libraries
-  common         — Result/AppError types
+  common         — Result/AppError types + the HTTP response envelope
   config         — env loading (load / env / env_or)
   contracts      — gRPC defs (generated from proto/) + event payloads
   observability  — tracing/logging init
   messaging      — RabbitMQ connection helpers
-infrastructure/  # Prometheus, Grafana, RabbitMQ, Postgres init config
-docker/          # Dockerfile (multi-stage) + docker-compose.yml
+tools/       # helper binaries shipped in the images
+  healthcheck    — container healthcheck probe (the distroless image has no curl)
+infrastructure/  # Prometheus (+ alert rules), Grafana, RabbitMQ, Postgres init config
+  terraform/     #   AWS: bootstrap/ (one-time) + app/ (per-environment stack)
+docker/          # Dockerfile (multi-stage) + compose.yaml (apps), compose.deps.yaml, compose.monitoring.yaml
 env/             # real env files (gitignored): shared.env + one per service
 env.example/     # committed env templates
-.github/         # CI + dev/staging/prod deploy workflows
+.github/         # CI, CD (dev → stg → prod), rollback, dependabot
 Makefile         # task runner (see `make help`)
 ```
 
@@ -215,61 +218,102 @@ sources `env/shared.env` + `env/<service>.env` and uses that service's
 `*_DATABASE_URL`. Never edit an applied migration — add a new, higher-numbered file.
 
 > If you change the init script, recreate the volume so it re-runs:
-> `docker compose --project-directory . -f docker/docker-compose.yml down -v && make up`.
+> `make down && docker volume rm taskflow_postgres-data && make up`.
 
 ## Docker
 
-One multi-stage `docker/Dockerfile` builds any service, selected by build arg:
+One multi-stage `docker/Dockerfile` builds any service, selected by the `APP` build arg.
+It has no defaults: the builder/runtime images, apt packages, `PROFILE`, `BINS` and
+`RUN_USER` all come from the `# Build` section of `env/shared.env`, which compose and
+the Makefile pass in:
 
 ```bash
-docker build -f docker/Dockerfile --build-arg APP=user-service -t taskflow/user-service .
-# or: make image APP=user-service
+make image APP=user-service
 ```
 
-Local infra is `docker/docker-compose.yml`. Run it anchored at the repo root
-(the Makefile does this for you):
+Compose is split into three files under `docker/`:
+
+| File | Services |
+|---|---|
+| `compose.deps.yaml` | Postgres, Redis, RabbitMQ |
+| `compose.monitoring.yaml` | Prometheus, Loki, Alloy, Grafana |
+| `compose.yaml` | the five app services (needs `compose.deps.yaml`) |
+
+Run them anchored at the repo root (the Makefile does this for you). `make up` is infra only:
 
 ```bash
-docker compose --project-directory . -f docker/docker-compose.yml --env-file env/shared.env up -d
+docker compose --project-directory . --env-file env/shared.env \
+  -f docker/compose.deps.yaml -f docker/compose.monitoring.yaml up -d
 ```
 
 ### Running the services in Docker
 
-The app services live behind the `apps` compose profile, so `make up` stays
-infra-only. To build and run **everything** (infra + all five services) in Docker:
+The app services live in `docker/compose.yaml`, so `make up` stays infra-only.
+To build and run **everything** (infra + all five services) in Docker:
 
 ```bash
 make stack
 # equivalent to:
-docker compose --project-directory . -f docker/docker-compose.yml --env-file env/shared.env \
-  --profile apps up -d --build
+docker compose --project-directory . --env-file env/shared.env \
+  -f docker/compose.deps.yaml -f docker/compose.monitoring.yaml -f docker/compose.yaml \
+  up -d --build
 ```
 
 Each service is built from `docker/Dockerfile` (via `APP` build-arg) and reaches
 infra by container hostname (`postgres`, `redis`, `rabbitmq`). `make down` stops
-everything. Published ports: api-gateway `8080`, realtime `8081`, user/task gRPC
+everything. Published ports: api-gateway `8080`, realtime `8082`, user/task gRPC
 `50051`/`50052`.
 
 ## CI / CD
 
-**CI** (`.github/workflows/ci.yml`) runs on every push/PR:
-- `check` — install protoc → `cargo fmt --check` → `cargo clippy` → `cargo test`
-- `integration` — spins up Postgres/Redis/RabbitMQ service containers, creates
-  the per-service databases, and runs the `--ignored` end-to-end tests
-  (user/task gRPC flows + realtime WebSocket broadcast).
-
-**Deploy** builds all five images and pushes them to **GHCR**
-(`ghcr.io/<owner>/<repo>/<service>`), then runs an environment-scoped deploy:
-
-| Workflow | Trigger | Environment |
+| Workflow | Trigger | What it does |
 |---|---|---|
-| `deploy-dev.yml` | push to `main` | `dev` |
-| `deploy-staging.yml` | push to `staging` | `staging` |
-| `deploy-prod.yml` | tag `v*` | `prod` |
+| `ci.yml` | pull request (and as stage 1 of `cd.yml`) | fmt · clippy · unit tests, integration tests against Postgres/Redis/RabbitMQ, `cargo audit`, Terraform fmt/validate, Trivy vulnerability + secret scan |
+| `cd.yml` | push to `main` | CI → build all five images **once** and push to ECR (tag = 7-char sha) → Trivy image scan → deploy **dev → stg → prod** with the same images |
+| `rollback.yml` | manual | Redeploy an older tag to one environment (images only; migrations are forward-only and not reverted) |
+| `deploy.yml` | called by the above | `terraform apply` for one environment, then smoke-tests `GET /health` |
 
-Each binds to a GitHub Environment, so add required-reviewer protection and
-per-environment secrets there. The deploy step itself is a `TODO` placeholder —
-wire it to your target (kubectl / helm / ssh / ECS).
+Each deploy binds to a GitHub Environment (`dev`, `stg`, `prod`) — put
+**required reviewers on `prod`**, otherwise prod deploys automatically.
+Dependabot keeps Cargo, Actions, Docker Compose images and Terraform current. The Dockerfile base images (`BUILDER_IMAGE`, `RUNTIME_IMAGE` in `env.example/shared.env`) are bumped by hand.
+
+## Deploying to AWS
+
+| | Local | AWS (dev, stg, prod) |
+|---|---|---|
+| Services | Docker Compose | ECS Fargate behind an ALB (+ WAF) |
+| Postgres | one container, two databases | one RDS instance per service (`taskflow_users`, `taskflow_tasks`) |
+| Redis | container | ElastiCache Valkey (TLS, `rediss://`) |
+| RabbitMQ | container | Amazon MQ for RabbitMQ (TLS, `amqps://`) |
+| Secrets | `env/*.env` | Secrets Manager, injected per service |
+| Metrics · alerts | Prometheus · Grafana | Managed Prometheus (same `alerts.yml`) → SNS email; Managed Grafana optional |
+| Logs | Loki | CloudWatch Logs |
+
+Traffic: the ALB sends `/ws` to `realtime-service` and everything else to
+`api-gateway`. Services find each other through ECS Service Connect
+(`http://user-service:50051`, …). Each service runs its own migrations on start.
+Sizes per environment live in `infrastructure/terraform/app/env/<env>.tfvars`.
+
+**One-time setup**
+
+1. With admin credentials: `make bootstrap GITHUB_REPO=owner/repo AWS_REGION=ap-south-1`
+   (S3 state bucket, ECR repos, GitHub OIDC roles). Keep its local state file safe.
+2. GitHub repository variables: `AWS_REGION`, `AWS_BUILD_ROLE_ARN`, `TF_STATE_BUCKET`
+   (from the bootstrap outputs).
+3. GitHub environments `dev`, `stg`, `prod`, each with variables
+   `AWS_DEPLOY_ROLE_ARN`, `ALARM_EMAIL` and `CERTIFICATE_ARN` (ACM, same region;
+   **required for prod**). Add required reviewers on `prod`.
+4. After the very first deploy of an environment, run `make ecs-restart ENV=<env>`
+   so every service sees the others through Service Connect (repeat when you add a service).
+5. Point your domain at the load balancer (`terraform output url`) and confirm the alert email.
+
+**By hand**: `make ecr-login push`, then `make plan|deploy ENV=stg TAG=<sha>`
+(needs `TF_STATE_BUCKET`). `make tf-check` validates without AWS access.
+
+**Not included yet**: DNS/certificate creation, distributed tracing, separate AWS
+accounts per environment, least-privilege deploy roles (bootstrap grants
+`PowerUserAccess`), Terraform plan on PRs. Every environment costs money while it
+exists — including an idle dev (NAT gateway, RDS ×2, ElastiCache, Amazon MQ).
 
 ## Conventions
 
