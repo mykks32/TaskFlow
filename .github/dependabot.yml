@@ -1,0 +1,31 @@
+# Dependabot: weekly update PRs for every dependency ecosystem in the repo.
+
+version: 2
+updates:
+  # Rust crates (workspace root). The cooldown delays new releases 14 days to avoid freshly published or compromised versions.
+  - package-ecosystem: cargo
+    directory: /
+    schedule: { interval: weekly }
+    cooldown: { default-days: 14 }
+  # Actions used by the workflows.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    cooldown: { default-days: 14 }
+  # Images in docker/compose*.yaml (Postgres, Redis, RabbitMQ, monitoring).
+  # The Dockerfile's base images are build args from env.example/shared.env
+  # (BUILDER_IMAGE, RUNTIME_IMAGE), which Dependabot cannot read: bump those by hand.
+  - package-ecosystem: docker-compose
+    directory: /docker
+    schedule: { interval: weekly }
+    cooldown: { default-days: 14 }
+  # Providers and modules for the main stack.
+  - package-ecosystem: terraform
+    directory: /infrastructure/terraform/app
+    schedule: { interval: weekly }
+    cooldown: { default-days: 14 }
+  # Providers and modules for the one-time bootstrap stack.
+  - package-ecosystem: terraform
+    directory: /infrastructure/terraform/bootstrap
+    schedule: { interval: weekly }
+    cooldown: { default-days: 14 }

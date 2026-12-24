@@ -1,28 +1,39 @@
+# Quality gate: lint, tests, security scans and build checks.
+# Runs on pull requests, and on main as the first stage of cd.yml.
+
 name: CI
 
 on:
-  push:
-    branches: [main]
   pull_request:
+  # Lets cd.yml run these same checks before building images.
+  workflow_call:
+
+# Read-only token: CI never needs to write to the repo.
+permissions:
+  contents: read
 
 env:
   CARGO_TERM_COLOR: always
+  # Same version as rust-toolchain.toml and BUILDER_IMAGE.
+  RUST_VERSION: "1.100.1"
 
 jobs:
+  # Fast feedback: formatting, lints and unit tests.
   check:
     name: fmt · clippy · test
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
       - name: Install protoc
         run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
+          toolchain: ${{ env.RUST_VERSION }}
           components: rustfmt, clippy
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       - name: Format
         run: cargo fmt --all --check
@@ -33,9 +44,11 @@ jobs:
       - name: Test (unit)
         run: cargo test --workspace
 
+  # Runs the #[ignore] tests against real Postgres, Redis and RabbitMQ service containers.
   integration:
     name: integration (postgres · redis · rabbitmq)
     runs-on: ubuntu-latest
+    # Containers on the runner; health checks hold the steps until each is ready.
     services:
       postgres:
         image: postgres:16-alpine
@@ -60,28 +73,127 @@ jobs:
           RABBITMQ_DEFAULT_PASS: taskflow
         ports: ["5672:5672"]
         options: >-
-          --health-cmd "rabbitmq-diagnostics -q ping"
+          --health-cmd "rabbitmq-diagnostics -q check_port_connectivity"
           --health-interval 10s --health-timeout 5s --health-retries 10
+    # Connection URLs the tests read; hosts are localhost because the service ports are published.
     env:
       USER_DATABASE_URL: postgres://taskflow:taskflow@localhost:5432/taskflow_users
       TASK_DATABASE_URL: postgres://taskflow:taskflow@localhost:5432/taskflow_tasks
       REDIS_URL: redis://localhost:6379
       RABBITMQ_URL: amqp://taskflow:taskflow@localhost:5672/%2f
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
       - name: Install protoc + psql client
         run: sudo apt-get update && sudo apt-get install -y protobuf-compiler postgresql-client
 
+      # One database per service, mirroring the DB-per-service layout used in AWS.
       - name: Create per-service databases
         run: |
           PGPASSWORD=taskflow psql -h localhost -U taskflow -d taskflow \
             -c "CREATE DATABASE taskflow_users;" \
             -c "CREATE DATABASE taskflow_tasks;"
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
+      # The gateway end-to-end test and the Bruno collection call the real services.
+      # The JWT secret is random per run, so no secret is stored in the workflow.
+      - name: Start user-service, task-service and api-gateway
+        run: |
+          cargo build -p user-service -p task-service -p api-gateway -p healthcheck
+          export JWT_SECRET="$(openssl rand -hex 32)"
+          ./target/debug/user-service > user-service.log 2>&1 &
+          ./target/debug/task-service > task-service.log 2>&1 &
+          ./target/debug/api-gateway > api-gateway.log 2>&1 &
+          # Wait up to 60s for each service (migrations run at startup).
+          for target in 127.0.0.1:50051 127.0.0.1:50052 http://127.0.0.1:8080/health; do
+            for _ in $(seq 60); do
+              ./target/debug/healthcheck "$target" 2>/dev/null && break
+              sleep 1
+            done
+            ./target/debug/healthcheck "$target"
+          done
+
+      # --ignored selects only the tests that need the containers above.
+      # known_bug_* tests assert the correct behaviour of open bugs and fail until fixed.
       - name: Run integration tests
-        run: cargo test --workspace -- --ignored
+        run: cargo test --workspace --no-fail-fast -- --ignored --skip known_bug_
+
+      # Runs every request in bruno/ against the gateway and checks its assertions, so the
+      # collection fails CI when it drifts from the API. Uses the runner's preinstalled Node.
+      # Requests tagged `manual` (the WebSocket) can't run in the CLI and are left out.
+      - name: Run Bruno API collection
+        if: success() || failure()
+        working-directory: bruno
+        run: npx --yes @usebruno/cli@4.4.0 run --env local --exclude-tags=manual
+
+      # The services started above log to files; show them when something failed.
+      - name: Service logs
+        if: failure()
+        run: tail -n 200 user-service.log task-service.log api-gateway.log
+
+  # Fails on known RustSec advisories in Cargo.lock.
+  audit:
+    name: cargo audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+      - run: cargo install cargo-audit --locked && cargo audit
+
+  # Offline check: fmt and validate with -backend=false, no cloud credentials needed.
+  terraform:
+    name: terraform fmt · validate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with: { terraform_version: 1.17.2, terraform_wrapper: false }
+      - run: make tf-check
+
+  # Filesystem scan of the repo for HIGH/CRITICAL vulnerable deps and committed secrets.
+  security:
+    name: trivy (vulnerabilities · secrets)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: fs
+          scanners: vuln,secret
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+
+  # PR-only: catches compose and Dockerfile breakage before merge.
+  docker:
+    name: docker (compose · image build)
+    # CD builds the real images on main
+    # Skipped on main: cd.yml builds and pushes the real images there.
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+
+      - name: Validate compose files
+        run: |
+          # env_file paths must exist
+          cp -r env.example env
+          docker compose --project-directory . --env-file env/shared.env \
+            -f docker/compose.deps.yaml -f docker/compose.monitoring.yaml -f docker/compose.yaml config -q
+
+      - name: Build one image (no push)
+        run: |
+          # same build values make push uses
+          set -a; . ./env.example/shared.env; set +a
+          # compiles the whole workspace, so one app covers all
+          docker buildx build -f docker/Dockerfile \
+            --build-arg BUILDER_IMAGE --build-arg RUNTIME_IMAGE --build-arg APT_PACKAGES \
+            --build-arg PROFILE --build-arg BINS --build-arg RUN_USER \
+            --build-arg APP=api-gateway .

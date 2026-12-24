@@ -1,0 +1,24 @@
+# Manual rollback: redeploys an earlier image tag to one environment.
+# Images only; database migrations are forward-only and are NOT reverted.
+
+name: rollback
+
+# Run by hand from the Actions tab.
+on:
+  workflow_dispatch:
+    inputs:
+      environment: { required: true, type: choice, options: [dev, stg, prod] }
+      tag: { required: true, type: string, description: "7-character commit tag" }
+
+# Must cover what deploy.yml needs, since a called workflow cannot exceed the caller's permissions.
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  # Delegates to deploy.yml so the Environment gating and smoke test apply as for a normal deploy. The tag must already exist in ECR.
+  rollback:
+    uses: ./.github/workflows/deploy.yml
+    with:
+      environment: ${{ inputs.environment }}
+      tag: ${{ inputs.tag }}

@@ -1,0 +1,136 @@
+# Continuous delivery: build images once, scan them, then promote the same tag dev -> stg -> prod.
+# Runs on every push to main.
+
+name: CD
+
+on:
+  push:
+    branches: [main]
+
+# Read-only by default; jobs that log in to AWS add id-token: write (OIDC, no stored AWS keys).
+permissions:
+  contents: read
+
+# One CD run at a time so older commits cannot overtake newer ones; queued runs are not cancelled mid-deploy.
+concurrency:
+  group: cd
+  cancel-in-progress: false
+
+jobs:
+  # Reuse ci.yml as a gate: nothing is built unless every check passes.
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  # Builds release images once and pushes them to ECR tagged with the short commit SHA.
+  build:
+    name: build & push images (ECR)
+    needs: ci
+    # OIDC token for the AWS login; other jobs (ci) get none.
+    permissions:
+      contents: read
+      id-token: write
+    runs-on: ubuntu-latest
+    # Exposes the tag so scan and every deploy stage use the identical image.
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      # Short (7-char) commit SHA, the immutable image tag.
+      - id: tag
+        run: echo "tag=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+        id: buildx
+      # Cargo's registry and target/ from earlier runs, so only changed crates recompile.
+      # Saved per commit and restored from the newest one with the same Cargo.lock and build
+      # settings (falling back to any), so the cache follows code changes. Old entries are
+      # evicted by GitHub's 10 GB per-repo cache limit.
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        id: cargo-cache
+        with:
+          path: cargo-cache
+          key: cargo-${{ hashFiles('Cargo.lock', 'env.example/shared.env', 'docker/Dockerfile') }}-${{ github.sha }}
+          restore-keys: |
+            cargo-${{ hashFiles('Cargo.lock', 'env.example/shared.env', 'docker/Dockerfile') }}-
+            cargo-
+      # Copies that cache into the Dockerfile's cache mounts before the build, and back out
+      # after it (post step). Map targets must match the RUN --mount paths in docker/Dockerfile.
+      - uses: reproducible-containers/buildkit-cache-dance@5422eac04292c961a382e0f584ea0f03ad9da723 # v3.4.0
+        with:
+          builder: ${{ steps.buildx.outputs.name }}
+          cache-dir: cargo-cache
+          cache-map: |
+            {
+              "cargo-registry": "/usr/local/cargo/registry",
+              "cargo-target": "/build/target"
+            }
+          # Exact hit: the saved cache is already current, so skip the slow copy-back.
+          skip-extraction: ${{ steps.cargo-cache.outputs.cache-hit }}
+      # Assumes the build role (ECR push only) through OIDC, after the cache step so third-party actions start without credentials.
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ vars.AWS_BUILD_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          # public repo: keep the account ID out of logs
+          mask-aws-account-id: true
+      # Logs Docker in to ECR, then builds and pushes every service; tags already in ECR are skipped.
+      - run: make ecr-login push TAG=${{ steps.tag.outputs.tag }} AWS_REGION=${{ vars.AWS_REGION }}
+
+  # Trivy scans each pushed image before it can reach any environment.
+  scan:
+    name: scan ${{ matrix.service }}
+    needs: build
+    # OIDC token for the AWS login; other jobs (ci) get none.
+    permissions:
+      contents: read
+      id-token: write
+    runs-on: ubuntu-latest
+    # One scan job per service, run in parallel.
+    strategy:
+      matrix:
+        service: [api-gateway, user-service, task-service, realtime-service, notification-worker]
+    steps:
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ vars.AWS_BUILD_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          # public repo: keep the account ID out of logs
+          mask-aws-account-id: true
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@4e2d8e39d7a39068ab482ed3757ebcfbe06f5e47 # v2.2.1
+      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ steps.ecr.outputs.registry }}/taskflow/${{ matrix.service }}:${{ needs.build.outputs.tag }}
+          # Only block on CRITICAL findings that have a fix available.
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+
+  # Promotion chain: each stage deploys the tag from build and waits for the previous one.
+  dev:
+    needs: [build, scan]
+    # OIDC token for the AWS login; other jobs (ci) get none.
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/deploy.yml
+    with: { environment: dev, tag: "${{ needs.build.outputs.tag }}" }
+
+  # Bound to the stg GitHub Environment (protection rules and variables apply).
+  stg:
+    needs: [build, dev]
+    # OIDC token for the AWS login; other jobs (ci) get none.
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/deploy.yml
+    with: { environment: stg, tag: "${{ needs.build.outputs.tag }}" }
+
+  # Bound to the prod GitHub Environment; required reviewers there approve before this deploys.
+  prod:
+    needs: [build, stg]
+    # OIDC token for the AWS login; other jobs (ci) get none.
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/deploy.yml
+    with: { environment: prod, tag: "${{ needs.build.outputs.tag }}" }

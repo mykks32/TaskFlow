@@ -1,0 +1,53 @@
+# Reusable deploy: applies infrastructure/terraform/app for one environment with an image tag already in ECR.
+# Called by cd.yml (promotion) and rollback.yml (manual).
+
+name: deploy
+
+on:
+  workflow_call:
+    inputs:
+      environment: { required: true, type: string }
+      tag: { required: true, type: string }
+
+# id-token: write is needed for OIDC login to AWS.
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  deploy:
+    name: deploy ${{ inputs.tag }} to ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    # Binds the job to the GitHub Environment (dev/stg/prod) so required reviewers and environment variables apply.
+    environment: ${{ inputs.environment }}
+    # Serialise deploys per environment so two Terraform applies never race on the same state.
+    concurrency:
+      group: deploy-${{ inputs.environment }}
+      cancel-in-progress: false
+    # Read by make deploy (ENV, TAG, region, state bucket) and by Terraform as TF_VAR_* inputs; values come from the Environment's variables.
+    env:
+      ENV: ${{ inputs.environment }}
+      TAG: ${{ inputs.tag }}
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+      TF_VAR_certificate_arn: ${{ vars.CERTIFICATE_ARN }}
+      TF_VAR_alarm_email: ${{ vars.ALARM_EMAIL }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      # Assumes the per-environment deploy role through OIDC.
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          # public repo: keep the account ID out of logs
+          mask-aws-account-id: true
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with: { terraform_version: 1.17.2, terraform_wrapper: false }
+      # terraform init + apply with -auto-approve (CI is set); the new tag rolls out to ECS.
+      - run: make deploy
+      # Fails the deploy if the ALB /health endpoint does not come up healthy after the rollout.
+      - name: Smoke test
+        run: |
+          url=$(terraform -chdir=infrastructure/terraform/app output -raw url)
+          # With a certificate the ALB hostname won't match it, hence -k
+          curl -fsSkL --retry 10 --retry-delay 10 --retry-all-errors "$url/health"
