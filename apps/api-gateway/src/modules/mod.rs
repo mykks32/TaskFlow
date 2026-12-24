@@ -16,7 +16,10 @@ use crate::state::AppState;
 
 /// Builds the route table and attaches the shared state.
 ///
-/// None of these routes authenticate the caller; see the handlers for what is forwarded to the backends.
+/// Public routes (no token): `/health`, `/auth/register`, `/auth/login`, `/auth/verify`, plus
+/// `/metrics` added in `run`. Every other route takes an `AuthUser` extractor and needs
+/// `Authorization: Bearer <jwt>`; the caller's id comes from the token and is forwarded to
+/// task-service, which authorizes it.
 pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/health", get(health))

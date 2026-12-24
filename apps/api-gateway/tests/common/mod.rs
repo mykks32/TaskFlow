@@ -3,6 +3,7 @@
 #![allow(dead_code)]
 
 use std::net::SocketAddr;
+use std::sync::{Arc, Mutex};
 
 use api_gateway::state::AppState;
 use axum::Router;
@@ -25,6 +26,21 @@ use contracts::user::v1::{
 use tonic::transport::{Channel, Server};
 use tonic::{Code, Request as GrpcRequest, Response as GrpcResponse, Status};
 use tower::ServiceExt;
+
+/// Token the fake user-service accepts.
+pub const TEST_TOKEN: &str = "good";
+
+/// User id the fake user-service returns for [`TEST_TOKEN`].
+pub const TEST_USER_ID: &str = "6f1c1f0e-3b0a-4a54-9d63-0a1f2d3c4b5a";
+
+/// Token the fake user-service answers with `valid = false`.
+pub const INVALID_TOKEN: &str = "invalid";
+
+/// Token the fake user-service reports as valid but already expired.
+pub const EXPIRED_TOKEN: &str = "expired";
+
+/// Token that makes the fake user-service fail with `Unavailable`.
+pub const UNAVAILABLE_TOKEN: &str = "err:unavailable";
 
 /// Turns a magic input like `err:not_found` into the matching gRPC error.
 fn trigger(input: &str) -> Result<(), Status> {
@@ -99,21 +115,36 @@ impl UserService for FakeUsers {
     ) -> Result<GrpcResponse<VerifyTokenResponse>, Status> {
         let r = req.into_inner();
         trigger(&r.token)?;
-        let valid = r.token == "good";
+        let (valid, expires_at) = match r.token.as_str() {
+            TEST_TOKEN => (true, 4_102_444_800),
+            EXPIRED_TOKEN => (true, 1),
+            _ => (false, 0),
+        };
         Ok(GrpcResponse::new(VerifyTokenResponse {
             valid,
             user_id: if valid {
-                "user-1".into()
+                TEST_USER_ID.into()
             } else {
                 String::new()
             },
-            expires_at: if valid { 4_102_444_800 } else { 0 },
+            expires_at,
         }))
     }
 }
 
+/// Identity fields the fake task-service received, as `(operation, identity)` in call order.
+pub type Seen = Arc<Mutex<Vec<(&'static str, String)>>>;
+
 #[derive(Default)]
-pub struct FakeTasks;
+pub struct FakeTasks {
+    seen: Seen,
+}
+
+impl FakeTasks {
+    fn record(&self, op: &'static str, identity: &str) {
+        self.seen.lock().unwrap().push((op, identity.to_owned()));
+    }
+}
 
 fn task(id: &str, project: &str, title: &str, desc: &str, status: &str, assignee: &str) -> Task {
     Task {
@@ -133,6 +164,7 @@ impl TaskService for FakeTasks {
         req: GrpcRequest<CreateProjectRequest>,
     ) -> Result<GrpcResponse<Project>, Status> {
         let r = req.into_inner();
+        self.record("create_project", &r.owner_id);
         trigger(&r.name)?;
         Ok(GrpcResponse::new(Project {
             id: "proj-1".into(),
@@ -146,6 +178,7 @@ impl TaskService for FakeTasks {
         req: GrpcRequest<CreateTaskRequest>,
     ) -> Result<GrpcResponse<Task>, Status> {
         let r = req.into_inner();
+        self.record("create_task", &r.created_by);
         trigger(&r.title)?;
         Ok(GrpcResponse::new(task(
             "task-1",
@@ -162,6 +195,7 @@ impl TaskService for FakeTasks {
         req: GrpcRequest<UpdateTaskRequest>,
     ) -> Result<GrpcResponse<Task>, Status> {
         let r = req.into_inner();
+        self.record("update_task", &r.updated_by);
         trigger(&r.title)?;
         Ok(GrpcResponse::new(task(
             &r.id,
@@ -178,6 +212,7 @@ impl TaskService for FakeTasks {
         req: GrpcRequest<AssignTaskRequest>,
     ) -> Result<GrpcResponse<Task>, Status> {
         let r = req.into_inner();
+        self.record("assign_task", &r.assigned_by);
         trigger(&r.id)?;
         Ok(GrpcResponse::new(task(
             &r.id,
@@ -206,6 +241,7 @@ impl TaskService for FakeTasks {
         req: GrpcRequest<ListTasksRequest>,
     ) -> Result<GrpcResponse<ListTasksResponse>, Status> {
         let r = req.into_inner();
+        self.record("list_tasks", &r.caller_id);
         trigger(&r.project_id)?;
         if r.project_id == "empty" {
             return Ok(GrpcResponse::new(ListTasksResponse {
@@ -255,9 +291,16 @@ fn lazy(addr: SocketAddr) -> Channel {
 /// Starts both fake backends and returns the gateway router wired to them,
 /// with the request-id middleware applied as in production.
 pub async fn app() -> Router {
+    app_with_seen().await.0
+}
+
+/// Like [`app`], also returning what the fake task-service received.
+pub async fn app_with_seen() -> (Router, Seen) {
     let users = serve(|s| s.add_service(UserServiceServer::new(FakeUsers))).await;
-    let tasks = serve(|s| s.add_service(TaskServiceServer::new(FakeTasks))).await;
-    build(users, tasks)
+    let fake = FakeTasks::default();
+    let seen = fake.seen.clone();
+    let tasks = serve(|s| s.add_service(TaskServiceServer::new(fake))).await;
+    (build(users, tasks), seen)
 }
 
 /// Router whose backends point at an address nothing listens on.
@@ -302,6 +345,49 @@ pub async fn send_raw(app: &Router, method: &str, uri: &str, raw: &str) -> Respo
         .body(Body::from(raw.to_owned()))
         .unwrap();
     app.clone().oneshot(req).await.unwrap()
+}
+
+/// Like [`send`], with `Authorization: Bearer` set to [`TEST_TOKEN`].
+pub async fn send_auth(
+    app: &Router,
+    method: &str,
+    uri: &str,
+    body: Option<serde_json::Value>,
+) -> Response<Body> {
+    let mut b = Request::builder()
+        .method(method)
+        .uri(uri)
+        .header("authorization", format!("Bearer {TEST_TOKEN}"));
+    let body = match body {
+        Some(v) => {
+            b = b.header("content-type", "application/json");
+            Body::from(v.to_string())
+        }
+        None => Body::empty(),
+    };
+    app.clone().oneshot(b.body(body).unwrap()).await.unwrap()
+}
+
+/// Sends one request with an optional bearer `token` and an optional raw JSON body.
+pub async fn send_with_token(
+    app: &Router,
+    method: &str,
+    uri: &str,
+    token: Option<&str>,
+    raw_body: Option<&str>,
+) -> Response<Body> {
+    let mut b = Request::builder().method(method).uri(uri);
+    if let Some(t) = token {
+        b = b.header("authorization", format!("Bearer {t}"));
+    }
+    let body = match raw_body {
+        Some(v) => {
+            b = b.header("content-type", "application/json");
+            Body::from(v.to_owned())
+        }
+        None => Body::empty(),
+    };
+    app.clone().oneshot(b.body(body).unwrap()).await.unwrap()
 }
 
 /// Parses the response body as JSON; panics with the raw body if it isn't JSON.

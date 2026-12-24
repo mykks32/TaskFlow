@@ -7,13 +7,15 @@ use common::response::ApiResponse;
 use contracts::task::v1::CreateProjectRequest;
 
 use super::dto::{CreateProjectBody, ProjectOut};
+use crate::common::auth::AuthUser;
 use crate::common::error::ApiError;
 use crate::state::AppState;
 
 /// `POST /projects`: creates a project in task-service.
 ///
-/// The owner is taken from the request body, not from an authenticated identity.
+/// The authenticated caller becomes the owner; any `owner_id` in the body is ignored.
 pub async fn create_project(
+    AuthUser(caller): AuthUser,
     State(mut state): State<AppState>,
     Json(body): Json<CreateProjectBody>,
 ) -> Result<Json<ApiResponse<ProjectOut>>, ApiError> {
@@ -21,7 +23,7 @@ pub async fn create_project(
         .tasks
         .create_project(CreateProjectRequest {
             name: body.name,
-            owner_id: body.owner_id,
+            owner_id: caller.to_string(),
         })
         .await?
         .into_inner();

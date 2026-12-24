@@ -10,6 +10,7 @@ use contracts::task::v1::{
 };
 
 use super::dto::{AssignTaskBody, CreateTaskBody, TaskOut, UpdateTaskBody};
+use crate::common::auth::AuthUser;
 use crate::common::error::ApiError;
 use crate::state::AppState;
 
@@ -27,8 +28,9 @@ fn task_out(t: PbTask) -> TaskOut {
 
 /// `POST /projects/:project_id/tasks`: creates a task in a project.
 ///
-/// `created_by` comes from the body and is forwarded unchecked; access control is left to task-service.
+/// `created_by` is the authenticated caller; task-service authorizes it. A body `created_by` is ignored.
 pub async fn create_task(
+    AuthUser(caller): AuthUser,
     State(mut state): State<AppState>,
     Path(project_id): Path<String>,
     Json(body): Json<CreateTaskBody>,
@@ -39,7 +41,7 @@ pub async fn create_task(
             project_id,
             title: body.title,
             description: body.description,
-            created_by: body.created_by,
+            created_by: caller.to_string(),
         })
         .await?
         .into_inner();
@@ -48,9 +50,10 @@ pub async fn create_task(
 
 /// `PATCH /tasks/:id`: replaces title, description and status of a task.
 ///
-/// `title`, `status` and `updated_by` are required. An omitted `description` is sent as empty
+/// `title` and `status` are required; `updated_by` is the authenticated caller. An omitted `description` is sent as empty
 /// and overwrites the stored one, so this behaves like a full update, not a partial one.
 pub async fn update_task(
+    AuthUser(caller): AuthUser,
     State(mut state): State<AppState>,
     Path(id): Path<String>,
     Json(body): Json<UpdateTaskBody>,
@@ -62,15 +65,16 @@ pub async fn update_task(
             title: body.title,
             description: body.description,
             status: body.status,
-            updated_by: body.updated_by,
+            updated_by: caller.to_string(),
         })
         .await?
         .into_inner();
     Ok(Json(ApiResponse::ok(task_out(t))))
 }
 
-/// `POST /tasks/:id/assign`: sets the assignee, which makes task-service emit a `TaskAssigned` event.
+/// `POST /tasks/:id/assign`: the authenticated caller sets the assignee, which makes task-service emit a `TaskAssigned` event.
 pub async fn assign_task(
+    AuthUser(caller): AuthUser,
     State(mut state): State<AppState>,
     Path(id): Path<String>,
     Json(body): Json<AssignTaskBody>,
@@ -80,7 +84,7 @@ pub async fn assign_task(
         .assign_task(AssignTaskRequest {
             id,
             assignee_id: body.assignee_id,
-            assigned_by: body.assigned_by,
+            assigned_by: caller.to_string(),
         })
         .await?
         .into_inner();
@@ -93,6 +97,7 @@ pub async fn assign_task(
 /// `after` (cursor from a previous `endCursor`). The response carries `meta` and
 /// `links`, with `links.next` set only when more pages exist.
 pub async fn list_tasks(
+    AuthUser(caller): AuthUser,
     State(mut state): State<AppState>,
     Path(project_id): Path<String>,
     Query(params): Query<CursorParams>,
@@ -107,6 +112,7 @@ pub async fn list_tasks(
             project_id,
             first,
             after,
+            caller_id: caller.to_string(),
         })
         .await?
         .into_inner();

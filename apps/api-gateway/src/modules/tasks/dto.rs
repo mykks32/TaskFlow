@@ -10,8 +10,6 @@ pub struct CreateTaskBody {
     /// Optional description; defaults to an empty string.
     #[serde(default)]
     pub description: String,
-    /// User id creating the task; supplied by the client.
-    pub created_by: String,
 }
 
 /// JSON body of `PATCH /tasks/:id`.
@@ -24,8 +22,6 @@ pub struct UpdateTaskBody {
     pub description: String,
     /// New status; allowed values are validated by task-service.
     pub status: String,
-    /// User id making the change; supplied by the client.
-    pub updated_by: String,
 }
 
 /// JSON body of `POST /tasks/:id/assign`.
@@ -33,8 +29,6 @@ pub struct UpdateTaskBody {
 pub struct AssignTaskBody {
     /// User id to assign the task to.
     pub assignee_id: String,
-    /// User id performing the assignment; supplied by the client.
-    pub assigned_by: String,
 }
 
 /// Response data describing a task.

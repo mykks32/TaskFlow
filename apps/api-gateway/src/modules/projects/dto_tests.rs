@@ -4,16 +4,21 @@ use super::*;
 use serde_json::json;
 
 #[test]
-fn create_project_body_parses_when_complete() {
-    let b: CreateProjectBody =
-        serde_json::from_value(json!({"name": "P", "owner_id": "o"})).unwrap();
+fn create_project_body_parses_with_name_only() {
+    let b: CreateProjectBody = serde_json::from_value(json!({"name": "P"})).unwrap();
     assert_eq!(b.name, "P");
-    assert_eq!(b.owner_id, "o");
 }
 
 #[test]
-fn create_project_body_rejects_missing_owner() {
-    assert!(serde_json::from_value::<CreateProjectBody>(json!({"name": "P"})).is_err());
+fn create_project_body_ignores_unknown_owner_id() {
+    let b: CreateProjectBody =
+        serde_json::from_value(json!({"name": "P", "owner_id": "someone-else"})).unwrap();
+    assert_eq!(b.name, "P");
+}
+
+#[test]
+fn create_project_body_rejects_missing_name() {
+    assert!(serde_json::from_value::<CreateProjectBody>(json!({})).is_err());
 }
 
 #[test]

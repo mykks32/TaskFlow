@@ -7,8 +7,6 @@ use serde::{Deserialize, Serialize};
 pub struct CreateProjectBody {
     /// Project name.
     pub name: String,
-    /// User id that will own the project; supplied by the client.
-    pub owner_id: String,
 }
 
 /// Response data describing a project.
