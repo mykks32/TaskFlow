@@ -55,7 +55,7 @@ redis = { version = "0.27", features = ["tokio-comp", "tokio-rustls-comp", "conn
 lapin = "2"
 
 # Auth
-jsonwebtoken = "9"
+jsonwebtoken = "12"
 argon2 = "0.5"
 
 # Observability
