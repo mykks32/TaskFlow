@@ -1,1 +1,3 @@
-[rabbitmq_management].
+%% Management UI and HTTP API (port 15672) to inspect queues and exchanges locally.
+%% Tracing (Admin → Tracing) records every published and delivered message; local debugging only.
+[rabbitmq_management,rabbitmq_tracing].
